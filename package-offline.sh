@@ -3,6 +3,7 @@
 #
 # Produces two archives under dist/offline/ by default:
 #   1. tools bundle: Node runtime + npm + global dsh + minimal global dsh-tui launcher
+#      + minimal @opencode/cli (when installed)
 #   2. profile bundle: ~/.dsh/profiles/dsh-tui scaffolding + node_modules (no user config/logs)
 #
 # Both bundles include an installer script and README; user data, credentials,
@@ -22,8 +23,8 @@ usage() {
   cat <<'EOF'
 Usage: ./package-offline.sh [--out <dir>] [--tools-only] [--profile-only]
 
-Packages the current machine's Node.js, dsh, and dsh-tui into two offline archives:
-  dsh-tui-offline-tools-node-<ver>-dsh-<ver>-dsh-tui-<ver>-linux-x64.tar.gz
+Packages the current machine's Node.js, dsh, dsh-tui, and opencode (when installed) into two offline archives:
+  dsh-tui-offline-tools-node-<ver>-dsh-<ver>-dsh-tui-<ver>[-opencode-<ver>]-linux-x64.tar.gz
   dsh-tui-offline-profile-<dsh-tui-ver>-linux-x64.tar.gz
 
 Options:
@@ -38,6 +39,7 @@ Environment overrides:
   NODE_BIN         Node executable to package (default: node from PATH)
   DSH_PKG_DIR      Global @deepseek-ai/dsh package directory
   DSH_TUI_PKG_DIR  Global @deepseek-harness-tui/dsh-tui package directory
+  OPENCODE_PKG_DIR Global @opencode/cli package directory
   DSH_OFFLINE_OUT_DIR  Output directory
 EOF
 }
@@ -95,6 +97,16 @@ if [ "$PROFILE_ONLY" -eq 0 ]; then
   DSH_VERSION="$(pkg_version "$DSH_PKG_DIR")"
   DSH_TUI_VERSION="$(pkg_version "$DSH_TUI_PKG_DIR")"
   if [ -d "$NPM_PKG_DIR" ]; then NPM_VERSION="$(pkg_version "$NPM_PKG_DIR")"; else NPM_VERSION=""; fi
+  OPENCODE_PKG_DIR="${OPENCODE_PKG_DIR:-$NODE_DIR/lib/node_modules/@opencode/cli}"
+  INCLUDE_OPENCODE=0
+  OPENCODE_VERSION=""
+  if [ -f "$OPENCODE_PKG_DIR/package.json" ] && [ -x "$OPENCODE_PKG_DIR/bin/opencode.exe" ] \
+    && [ "$(pkg_name "$OPENCODE_PKG_DIR")" = "@opencode/cli" ]; then
+    OPENCODE_VERSION="$(pkg_version "$OPENCODE_PKG_DIR")"
+    INCLUDE_OPENCODE=1
+  else
+    warn "opencode not found at $OPENCODE_PKG_DIR; tools bundle will not include opencode"
+  fi
 fi
 
 if [ "$TOOLS_ONLY" -eq 0 ]; then
@@ -391,6 +403,7 @@ write_tools_readme() {
     -e "s|@NPM_VERSION@|$NPM_VERSION|g" \
     -e "s|@DSH_VERSION@|$DSH_VERSION|g" \
     -e "s|@DSH_TUI_VERSION@|$DSH_TUI_VERSION|g" \
+    -e "s|@OPENCODE_VERSION@|${OPENCODE_VERSION:-未包含（本机未检测到）}|g" \
     -e "s|@BUILD_DATE@|$BUILD_DATE|g" \
     -e "s|@TOOLS_BASENAME@|$TOOLS_BASENAME|g" \
     > "$file" <<'EOF'
@@ -400,6 +413,7 @@ write_tools_readme() {
 - npm：`@NPM_VERSION@`
 - dsh：`@DSH_VERSION@`
 - dsh-tui：`@DSH_TUI_VERSION@`（全局启动器）
+- OpenCode CLI：`@OPENCODE_VERSION@`
 - 构建时间：`@BUILD_DATE@`
 
 ## 包含内容
@@ -408,13 +422,14 @@ write_tools_readme() {
 - `@NODE_DIR_NAME@/lib/node_modules/npm`（Node 自带 npm）
 - `@NODE_DIR_NAME@/lib/node_modules/@deepseek-ai/dsh`（运行库与依赖，已排除 `docs/`、`src/`）
 - `@NODE_DIR_NAME@/lib/node_modules/@deepseek-harness-tui/dsh-tui` 的全局启动器最小文件（`bin/dsh-tui.js`、`package.json`、`cordis.patch.yml`、`cordis.yml`、`LICENSE`；完整运行时在 profile 包中）
+- `@opencode/cli` 的最小运行文件（存在时包含：`bin/opencode.exe`、`package.json`、`opencode` / `opencode2` 入口；不包含 `node_modules/` 中未使用的多平台二进制）
 - `install-offline-tools.sh`、`README.md`
 
 ## 不包含
 
-- `pnpm`、`@opencode/cli`
+- `pnpm`
 - Node 的 `include/`、`share/`、文档文件（仅保留 LICENSE）
-- 任何用户数据与配置：`~/.dsh`（会话、凭据、storages、profile 配置）、`~/.dsh-tui`（偏好、主题、历史）等
+- 任何用户数据与配置：`~/.dsh`（会话、凭据、storages、profile 配置）、`~/.dsh-tui`（偏好、主题、历史）、`~/.config/opencode`、`~/.local/share/opencode`、`~/.cache/opencode` 等
 
 ## 安装 / 升级
 
@@ -513,10 +528,14 @@ EOF
 }
 
 if [ "$PROFILE_ONLY" -eq 0 ]; then
-  TOOLS_BASENAME="dsh-tui-offline-tools-node-${NODE_VERSION}-dsh-${DSH_VERSION}-dsh-tui-${DSH_TUI_VERSION}-linux-x64"
+  TOOLS_BASENAME="dsh-tui-offline-tools-node-${NODE_VERSION}-dsh-${DSH_VERSION}-dsh-tui-${DSH_TUI_VERSION}"
+  if [ "$INCLUDE_OPENCODE" -eq 1 ]; then
+    TOOLS_BASENAME="${TOOLS_BASENAME}-opencode-${OPENCODE_VERSION}"
+  fi
+  TOOLS_BASENAME="${TOOLS_BASENAME}-linux-x64"
   TOOLS_ROOT="$STAGE_DIR/$TOOLS_BASENAME"
   NODE_STAGE="$TOOLS_ROOT/$NODE_DIR_NAME"
-  info "Staging tools bundle: Node $NODE_VERSION, dsh $DSH_VERSION, dsh-tui $DSH_TUI_VERSION"
+  info "Staging tools bundle: Node $NODE_VERSION, dsh $DSH_VERSION, dsh-tui $DSH_TUI_VERSION${OPENCODE_VERSION:+, opencode $OPENCODE_VERSION}"
 
   mkdir -p "$NODE_STAGE/bin" "$NODE_STAGE/lib/node_modules/@deepseek-ai" "$NODE_STAGE/lib/node_modules/@deepseek-harness-tui"
   copy_item "$NODE_DIR/bin/node" "$NODE_STAGE/bin/node"
@@ -552,6 +571,18 @@ if [ "$PROFILE_ONLY" -eq 0 ]; then
     fi
   done
 
+  if [ "$INCLUDE_OPENCODE" -eq 1 ]; then
+    OC_STAGE="$NODE_STAGE/lib/node_modules/@opencode/cli"
+    mkdir -p "$OC_STAGE/bin"
+    copy_item "$OPENCODE_PKG_DIR/package.json" "$OC_STAGE/package.json"
+    copy_item "$OPENCODE_PKG_DIR/bin/opencode.exe" "$OC_STAGE/bin/opencode.exe"
+    for b in opencode opencode2; do
+      if [ -e "$NODE_DIR/bin/$b" ] || [ -L "$NODE_DIR/bin/$b" ]; then
+        copy_item "$NODE_DIR/bin/$b" "$NODE_STAGE/bin/$b"
+      fi
+    done
+  fi
+
   for b in node dsh dsh-tui; do
     [ -e "$NODE_STAGE/bin/$b" ] || die "staged bin entry is broken: $NODE_STAGE/bin/$b"
   done
@@ -559,6 +590,10 @@ if [ "$PROFILE_ONLY" -eq 0 ]; then
     for b in npm npx; do
       [ -e "$NODE_STAGE/bin/$b" ] || die "staged npm bin entry is broken: $NODE_STAGE/bin/$b"
     done
+  fi
+  if [ "$INCLUDE_OPENCODE" -eq 1 ]; then
+    [ -e "$NODE_STAGE/bin/opencode" ] || die "staged opencode bin entry is broken: $NODE_STAGE/bin/opencode"
+    [ -e "$NODE_STAGE/lib/node_modules/@opencode/cli/bin/opencode.exe" ] || die "staged opencode binary is missing"
   fi
 
   write_tools_installer "$TOOLS_ROOT/install-offline-tools.sh"

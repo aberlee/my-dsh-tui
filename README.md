@@ -37,16 +37,17 @@ source ~/.bashrc   # 或重新打开终端
 
 默认在 `dist/offline/` 生成两个压缩包（附 `.sha256` 校验文件）：
 
-1. **工具包** `dsh-tui-offline-tools-node-<ver>-dsh-<ver>-dsh-tui-<ver>-linux-x64.tar.gz`
+1. **工具包** `dsh-tui-offline-tools-node-<ver>-dsh-<ver>-dsh-tui-<ver>[-opencode-<ver>]-linux-x64.tar.gz`
    - `bin/node`、`npm`、`dsh`、`dsh-tui`/`dst` 命令入口
    - `lib/node_modules/npm`、`@deepseek-ai/dsh`（排除 `docs/`、`src/`）
    - `@deepseek-harness-tui/dsh-tui` 全局启动器最小文件（完整运行时在 profile 包）
+   - 若本机装有 `@opencode/cli`，同时保留 `opencode` / `opencode2` 的最小运行文件（`bin/opencode.exe` + `package.json`，不包含其未使用的多平台 `node_modules` 二进制）；有 opencode 时文件名会带 `-opencode-<ver>`
    - 包内含 `install-offline-tools.sh` 与说明：复制运行时到 `$HOME`（或 `--root`）并写入 PATH 管理块
 2. **Profile 包** `dsh-tui-offline-profile-<dsh-tui-ver>-linux-x64.tar.gz`
    - `profile/`：`package.json`、`cordis.yml`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、干净默认 `cordis.patch.yml`（`[]`）、`node_modules/`（排除 `.modules.yaml`）
    - 包内含 `install-offline-profile.sh`：安装/升级到 `${DSH_HOME:-$HOME/.dsh}/profiles/dsh-tui`，升级前备份旧 profile，并保留用户已有 `cordis.patch.yml` 与 `.plugin-manager/`
 
-不会打入本机运行数据与配置：`~/.dsh` 下的会话/凭据/storages、用户 `cordis.patch.yml`、`~/.dsh-tui`（偏好、主题、历史）、`test-output/`、backup 文件等。`pnpm` 和 `@opencode/cli` 也不包含在工具包中。
+不会打入本机运行数据与配置：`~/.dsh` 下的会话/凭据/storages、用户 `cordis.patch.yml`、`~/.dsh-tui`（偏好、主题、历史）、`~/.config/opencode` / `~/.local/share/opencode` / `~/.cache/opencode`、`test-output/`、backup 文件等。`pnpm` 不包含在工具包中。
 
 离线机器安装步骤（工具包与 Profile 包都安装）：
 
