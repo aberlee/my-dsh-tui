@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-click installer for the dsh-tui offline tools + profile bundles.
 #
-# Put this script next to the two archives (as produced in dist/offline/) and run:
+# Put this script next to the two archives (as produced in dist/my-dsh-tui-offline/) and run:
 #   ./install-offline.sh
 # It verifies checksums, extracts both archives to a temporary directory, runs
 # the bundled tools installer followed by the profile installer, and cleans up.

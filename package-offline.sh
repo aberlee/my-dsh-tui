@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Package the current machine's Node.js, dsh, and dsh-tui into offline bundles.
 #
-# Produces two archives under dist/offline/ by default:
+# Produces two archives under dist/my-dsh-tui-offline/ by default:
 #   1. tools bundle: Node runtime + npm + global dsh + minimal global dsh-tui launcher
 #      + minimal @opencode/cli (when installed)
 #   2. profile bundle: ~/.dsh/profiles/dsh-tui scaffolding + node_modules (no user config/logs)
@@ -11,7 +11,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OUT_DIR="${DSH_OFFLINE_OUT_DIR:-$SCRIPT_DIR/dist/offline}"
+OUT_DIR="${DSH_OFFLINE_OUT_DIR:-$SCRIPT_DIR/dist/my-dsh-tui-offline}"
 TOOLS_ONLY=0
 PROFILE_ONLY=0
 
@@ -28,7 +28,7 @@ Packages the current machine's Node.js, dsh, dsh-tui, and opencode (when install
   dsh-tui-offline-profile-<dsh-tui-ver>-linux-x64.tar.gz
 
 Options:
-  --out <dir>      Output directory (default: ./dist/offline)
+  --out <dir>      Output directory (default: ./dist/my-dsh-tui-offline)
   --tools-only     Build only the tools bundle
   --profile-only   Build only the profile bundle
   --help           Show this help

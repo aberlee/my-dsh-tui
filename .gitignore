@@ -4,11 +4,13 @@
 # Large local profile backups
 /backup-profile-*.tar.gz
 
-# Generated release archives and their outer checksums
-/dist/*.tar.gz
-/dist/*.zip
-/dist/SHA256SUMS
-/dist/offline/
+# Generated offline bundles
+/dist/my-dsh-tui-offline/
+
+# Generated OC theme archives and outer checksums (source dir stays tracked)
+/dist/my-dsh-tui-oc-theme/*.tar.gz
+/dist/my-dsh-tui-oc-theme/*.zip
+/dist/my-dsh-tui-oc-theme/SHA256SUMS
 
 # OS/editor files
 .DS_Store

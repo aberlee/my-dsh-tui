@@ -35,7 +35,7 @@ source ~/.bashrc   # 或重新打开终端
 # 或指定输出目录：./package-offline.sh --out /path/to/out
 ```
 
-默认在 `dist/offline/` 生成两个压缩包（附 `.sha256` 校验文件）：
+默认在 `dist/my-dsh-tui-offline/` 生成两个压缩包（附 `.sha256` 校验文件）：
 
 1. **工具包** `dsh-tui-offline-tools-node-<ver>-dsh-<ver>-dsh-tui-<ver>[-opencode-<ver>]-linux-x64.tar.gz`
    - `bin/node`、`npm`、`dsh`、`dsh-tui`/`dst` 命令入口
@@ -54,11 +54,11 @@ source ~/.bashrc   # 或重新打开终端
 离线机器安装步骤（工具包与 Profile 包都安装）：
 
 ```bash
-cd dist/offline
+cd dist/my-dsh-tui-offline
 ./install-offline.sh
 ```
 
-一键脚本 `install-offline.sh` 会自动校验 `.sha256`、解压两个包到临时目录、依次运行工具包和 Profile 包安装脚本，结束后清理临时目录。支持 `--root <目录>`（Node 运行时安装根目录）、`--profile-dir <目录>`、`--dir <目录>`，也可以显式传入两个压缩包路径。若把 `dist/offline/` 整个目录拷贝到离线机器，直接运行 `./install-offline.sh` 即可，无需手动解压。
+一键脚本 `install-offline.sh` 会自动校验 `.sha256`、解压两个包到临时目录、依次运行工具包和 Profile 包安装脚本，结束后清理临时目录。支持 `--root <目录>`（Node 运行时安装根目录）、`--profile-dir <目录>`、`--dir <目录>`，也可以显式传入两个压缩包路径。若把 `dist/my-dsh-tui-offline/` 整个目录拷贝到离线机器，直接运行 `./install-offline.sh` 即可，无需手动解压。
 
 也可以手动分别安装：
 
@@ -92,20 +92,20 @@ source ~/.bashrc
 | `install-dsh-tui.sh` | Node.js + pnpm + dsh + dsh-tui 一键安装脚本 |
 | `install-offline.sh` | 离线工具包 + Profile 包一键安装脚本 |
 | `package-offline.sh` | 将本机 Node.js、dsh、dsh-tui 打包为离线工具包与 profile 包 |
-| `dist/dsh-tui-0.22.1-oc-theme-patch/` | 可分发 patch 包源文件：安装/卸载脚本、两种补丁、主题 JSON、README、`SHA256SUMS` |
+| `dist/my-dsh-tui-oc-theme/dsh-tui-0.22.1-oc-theme-patch/` | 可分发 patch 包源文件：安装/卸载脚本、两种补丁、主题 JSON、README、`SHA256SUMS` |
 | `LOCAL-UPGRADE.md` | 本地自用与后续 release 升级清单 |
 | `build-and-sync-local.sh` | 本地 release 分支构建、聚焦回归与 `sync-profile` 一键脚本 |
 | `discussion-idea.md` | 上游 Idea 提案稿 |
 | `dsh-tui-code.patch` / `oc-themes.patch` | 早期手动补丁文件备份 |
 
-本地测试输出、profile 备份、生成的压缩包（`dist/*.tar.gz`、`dist/*.zip`）已被 `.gitignore` 忽略，不纳入版本管理。
+本地测试输出、profile 备份、离线包输出（`dist/my-dsh-tui-offline/`）以及 OC 主题生成的压缩包（`dist/my-dsh-tui-oc-theme/*.tar.gz`、`*.zip`、`SHA256SUMS`）已被 `.gitignore` 忽略，不纳入版本管理；`dist/my-dsh-tui-oc-theme/dsh-tui-0.22.1-oc-theme-patch/` 源文件正常入库。
 
 ### 使用方式
 
-- **快速安装（免编译，已安装 dsh-tui 0.22.1）**：进入 `dist/dsh-tui-0.22.1-oc-theme-patch/`，执行 `./install-quick.sh`
-- **从源码构建**：按 `dist/dsh-tui-0.22.1-oc-theme-patch/README.md` 的“方式二”应用源码补丁并运行 `pnpm build`、`sync-profile`
+- **快速安装（免编译，已安装 dsh-tui 0.22.1）**：进入 `dist/my-dsh-tui-oc-theme/dsh-tui-0.22.1-oc-theme-patch/`，执行 `./install-quick.sh`
+- **从源码构建**：按 `dist/my-dsh-tui-oc-theme/dsh-tui-0.22.1-oc-theme-patch/README.md` 的“方式二”应用源码补丁并运行 `pnpm build`、`sync-profile`
 
-详细说明见 `dist/dsh-tui-0.22.1-oc-theme-patch/README.md`。
+详细说明见 `dist/my-dsh-tui-oc-theme/dsh-tui-0.22.1-oc-theme-patch/README.md`。
 
 ### 版本管理约定
 
