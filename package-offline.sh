@@ -122,6 +122,14 @@ fi
 
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
+# Keep the output directory unambiguous for install-offline.sh: remove older
+# generated bundles of the kinds being rebuilt (use separate --out dirs to keep them).
+if [ "$PROFILE_ONLY" -eq 0 ]; then
+  rm -f -- "$OUT_DIR"/dsh-tui-offline-tools-*.tar.gz "$OUT_DIR"/dsh-tui-offline-tools-*.tar.gz.sha256
+fi
+if [ "$TOOLS_ONLY" -eq 0 ]; then
+  rm -f -- "$OUT_DIR"/dsh-tui-offline-profile-*.tar.gz "$OUT_DIR"/dsh-tui-offline-profile-*.tar.gz.sha256
+fi
 STAGE_DIR="$(mktemp -d "$OUT_DIR/.staging.XXXXXX")"
 trap 'rm -rf -- "$STAGE_DIR"' EXIT
 BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -647,11 +655,20 @@ if [ "$TOOLS_ONLY" -eq 0 ]; then
   package_one "$PROFILE_BASENAME"
 fi
 
+if [ -f "$SCRIPT_DIR/install-offline.sh" ]; then
+  cp -f -- "$SCRIPT_DIR/install-offline.sh" "$OUT_DIR/install-offline.sh"
+  chmod 755 "$OUT_DIR/install-offline.sh"
+fi
+
 cat <<EOF
 
 [package-offline] Done.
 Output directory: $OUT_DIR
-Install the generated bundle(s) on the offline Linux x64 machine:
+Copy the whole output directory to the offline Linux x64 machine and run:
+  cd <copied-directory>
+  ./install-offline.sh
+
+Or install the generated bundle(s) manually:
 EOF
 if [ "$PROFILE_ONLY" -eq 0 ]; then
   cat <<EOF

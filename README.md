@@ -49,7 +49,18 @@ source ~/.bashrc   # 或重新打开终端
 
 不会打入本机运行数据与配置：`~/.dsh` 下的会话/凭据/storages、用户 `cordis.patch.yml`、`~/.dsh-tui`（偏好、主题、历史）、`~/.config/opencode` / `~/.local/share/opencode` / `~/.cache/opencode`、`test-output/`、backup 文件等。`pnpm` 不包含在工具包中。
 
+每次打包会清理输出目录中同类型的旧离线包（只保留当前版本 + `install-offline.sh`）；想保留旧版本请用 `--out` 指向其他目录。
+
 离线机器安装步骤（工具包与 Profile 包都安装）：
+
+```bash
+cd dist/offline
+./install-offline.sh
+```
+
+一键脚本 `install-offline.sh` 会自动校验 `.sha256`、解压两个包到临时目录、依次运行工具包和 Profile 包安装脚本，结束后清理临时目录。支持 `--root <目录>`（Node 运行时安装根目录）、`--profile-dir <目录>`、`--dir <目录>`，也可以显式传入两个压缩包路径。若把 `dist/offline/` 整个目录拷贝到离线机器，直接运行 `./install-offline.sh` 即可，无需手动解压。
+
+也可以手动分别安装：
 
 ```bash
 tar -xzf dsh-tui-offline-tools-*.tar.gz
@@ -79,6 +90,7 @@ source ~/.bashrc
 | 路径 | 说明 |
 | --- | --- |
 | `install-dsh-tui.sh` | Node.js + pnpm + dsh + dsh-tui 一键安装脚本 |
+| `install-offline.sh` | 离线工具包 + Profile 包一键安装脚本 |
 | `package-offline.sh` | 将本机 Node.js、dsh、dsh-tui 打包为离线工具包与 profile 包 |
 | `dist/dsh-tui-0.22.1-oc-theme-patch/` | 可分发 patch 包源文件：安装/卸载脚本、两种补丁、主题 JSON、README、`SHA256SUMS` |
 | `LOCAL-UPGRADE.md` | 本地自用与后续 release 升级清单 |
