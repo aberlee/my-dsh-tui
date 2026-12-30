@@ -26,6 +26,40 @@ source ~/.bashrc   # 或重新打开终端
 - 脚本可重复执行：已安装相同 Node 版本时会跳过下载/解压，PATH 管理块会原地更新而不会重复追加。
 - 需要系统具备 `curl`（或 `wget`）、`tar`；缺少 `xz` 时自动回退到 `.tar.gz`。
 
+## 离线打包脚本：`package-offline.sh`
+
+在联网机器上把**当前本机**的 Node.js、dsh、dsh-tui 打成离线包，供 Linux x64 离线环境手动安装或升级：
+
+```bash
+./package-offline.sh
+# 或指定输出目录：./package-offline.sh --out /path/to/out
+```
+
+默认在 `dist/offline/` 生成两个压缩包（附 `.sha256` 校验文件）：
+
+1. **工具包** `dsh-tui-offline-tools-node-<ver>-dsh-<ver>-dsh-tui-<ver>-linux-x64.tar.gz`
+   - `bin/node`、`npm`、`dsh`、`dsh-tui`/`dst` 命令入口
+   - `lib/node_modules/npm`、`@deepseek-ai/dsh`（排除 `docs/`、`src/`）
+   - `@deepseek-harness-tui/dsh-tui` 全局启动器最小文件（完整运行时在 profile 包）
+   - 包内含 `install-offline-tools.sh` 与说明：复制运行时到 `$HOME`（或 `--root`）并写入 PATH 管理块
+2. **Profile 包** `dsh-tui-offline-profile-<dsh-tui-ver>-linux-x64.tar.gz`
+   - `profile/`：`package.json`、`cordis.yml`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、干净默认 `cordis.patch.yml`（`[]`）、`node_modules/`（排除 `.modules.yaml`）
+   - 包内含 `install-offline-profile.sh`：安装/升级到 `${DSH_HOME:-$HOME/.dsh}/profiles/dsh-tui`，升级前备份旧 profile，并保留用户已有 `cordis.patch.yml` 与 `.plugin-manager/`
+
+不会打入本机运行数据与配置：`~/.dsh` 下的会话/凭据/storages、用户 `cordis.patch.yml`、`~/.dsh-tui`（偏好、主题、历史）、`test-output/`、backup 文件等。`pnpm` 和 `@opencode/cli` 也不包含在工具包中。
+
+离线机器安装步骤（工具包与 Profile 包都安装）：
+
+```bash
+tar -xzf dsh-tui-offline-tools-*.tar.gz
+cd dsh-tui-offline-tools-* && ./install-offline-tools.sh && cd ..
+tar -xzf dsh-tui-offline-profile-*.tar.gz
+cd dsh-tui-offline-profile-* && ./install-offline-profile.sh && cd ..
+source ~/.bashrc
+```
+
+可用 `--tools-only` / `--profile-only` 只生成其中一个包；每个压缩包内都有独立 `README.md` 说明包含/排除项、升级与回滚方式。
+
 ## OC Theme Patch（dsh-TUI 0.22.1）
 
 - **当前适配版本**：dsh-TUI `0.22.1`（上游 tag `v0.22.1`，commit `e16ced9`）
@@ -44,6 +78,7 @@ source ~/.bashrc   # 或重新打开终端
 | 路径 | 说明 |
 | --- | --- |
 | `install-dsh-tui.sh` | Node.js + pnpm + dsh + dsh-tui 一键安装脚本 |
+| `package-offline.sh` | 将本机 Node.js、dsh、dsh-tui 打包为离线工具包与 profile 包 |
 | `dist/dsh-tui-0.22.1-oc-theme-patch/` | 可分发 patch 包源文件：安装/卸载脚本、两种补丁、主题 JSON、README、`SHA256SUMS` |
 | `LOCAL-UPGRADE.md` | 本地自用与后续 release 升级清单 |
 | `build-and-sync-local.sh` | 本地 release 分支构建、聚焦回归与 `sync-profile` 一键脚本 |

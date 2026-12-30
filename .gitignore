@@ -8,6 +8,7 @@
 /dist/*.tar.gz
 /dist/*.zip
 /dist/SHA256SUMS
+/dist/offline/
 
 # OS/editor files
 .DS_Store
