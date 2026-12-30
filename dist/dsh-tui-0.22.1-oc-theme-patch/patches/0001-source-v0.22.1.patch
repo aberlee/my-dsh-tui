@@ -1,0 +1,985 @@
+From c9327b2954ab1954a16ff4331e0b642d28d3b47c Mon Sep 17 00:00:00 2001
+From: aberlee <aberlee@163.com>
+Date: Tue, 29 Dec 2026 10:49:03 +0800
+Subject: [PATCH] local(theme): add OC prompt panel and markdown color support
+
+Local release-branch patch for personal use on top of v0.22.1. Keeps the runtime theme keys, Markdown/prompt rendering, focused regressions, and the prompt-panel test; docs and upstream PR packaging stay on the fork branches.
+---
+ scripts/verify-effort-ignition.tsx            |  13 +
+ scripts/verify-markdown-token-coverage.ts     |  74 +++++-
+ scripts/verify-theme-prompt-panel.tsx         | 246 ++++++++++++++++++
+ scripts/verify-themes.mjs                     |  80 +++++-
+ src/components/EffortChargeGlyph.tsx          |   8 +-
+ src/components/messages/UserPromptMessage.tsx |  49 +++-
+ src/screens/Chat.tsx                          |  67 ++++-
+ src/terminal-utils/markdown.ts                |  23 +-
+ src/terminal-utils/syntaxTheme.ts             |   9 +-
+ src/theme.ts                                  |  53 +++-
+ 10 files changed, 577 insertions(+), 45 deletions(-)
+ create mode 100644 scripts/verify-theme-prompt-panel.tsx
+
+diff --git a/scripts/verify-effort-ignition.tsx b/scripts/verify-effort-ignition.tsx
+index b9de9b1..09cbf48 100644
+--- a/scripts/verify-effort-ignition.tsx
++++ b/scripts/verify-effort-ignition.tsx
+@@ -243,6 +243,7 @@ function SweepDriver(): React.ReactNode {
+     ignition: '#FF0000',
+     ignitionDim: '#2A0000',
+     promptBorder: '#5A2A2A',
++    promptGlyph: '#00FF00',
+   }
+   const disposeProbe = registerRuntimeThemeResolver(name => name === PROBE ? probe : undefined)
+   const themed = (node: React.ReactNode): React.ReactNode =>
+@@ -278,6 +279,18 @@ function SweepDriver(): React.ReactNode {
+       shown.includes(want), `fg=${shown.map(color => color.toString(16)).join(' ')}`)
+   } finally {
+     glyph.instance.unmount()
++  }
++
++  // 非最高档的前缀改走 promptGlyph；最高档仍走 ignition（上面那条已钉住）。
++  const lowGlyph = await makeHarness(2, themed(
++    React.createElement(EffortChargeGlyph, { effort: 'low', levels: LEVELS, working: false })))
++  try {
++    await sleep(60) // 固定窗:墙钟 冷挂载低于最高档，等首帧
++    const shownLow = [...lowGlyph.fgSet(0)]
++    check('theme: 非最高档 ❯ 前缀取 promptGlyph',
++      shownLow.includes(0x00ff00), `fg=${shownLow.map(color => color.toString(16)).join(' ')}`)
++  } finally {
++    lowGlyph.instance.unmount()
+     disposeProbe()
+   }
+ }
+diff --git a/scripts/verify-markdown-token-coverage.ts b/scripts/verify-markdown-token-coverage.ts
+index cc8337b..eb8b5e6 100644
+--- a/scripts/verify-markdown-token-coverage.ts
++++ b/scripts/verify-markdown-token-coverage.ts
+@@ -17,11 +17,13 @@ process.env.FORCE_COLOR = '3'
+ 
+ // Env first, then dynamic imports: static imports hoist above the env
+ // setup and chalk would cache a colorless level before FORCE_COLOR lands.
+-const [assertModule, { default: stripAnsi }, { marked }, markdown] = await Promise.all([
++const [assertModule, { default: stripAnsi }, { marked }, markdown, themeMod, syntaxMod] = await Promise.all([
+   import('node:assert/strict'),
+   import('strip-ansi'),
+   import('marked'),
+   import('../src/terminal-utils/markdown.js'),
++  import('../src/theme.js'),
++  import('../src/terminal-utils/syntaxTheme.js'),
+ ])
+ const assert = assertModule.default
+ const { applyMarkdown, codeLanguageTag, configureMarked, formatCodeBody, formatToken } = markdown
+@@ -179,6 +181,76 @@ const fence = applyMarkdown('```ts\nconst a = 1\n```\n')
+ assert.ok(fence.includes('const a = 1'), 'fenced code body renders')
+ assert.ok(stripAnsi(fence).includes('```ts'), 'fence line names the language')
+ 
++// -- 4b. Theme-driven markdown + default syntax colors ------------------
++
++const { getTheme, registerRuntimeThemeResolver, setActiveThemeName, getActiveThemeName } = themeMod
++const { buildSyntaxTheme, chalkFromToken } = syntaxMod
++const fgSgr = (value: string): string => {
++  if (value.startsWith('#')) {
++    const hex = value.slice(1)
++    const full = hex.length === 3 ? hex.split('').map(c => c + c).join('') : hex
++    const r = parseInt(full.slice(0, 2), 16)
++    const g = parseInt(full.slice(2, 4), 16)
++    const b = parseInt(full.slice(4, 6), 16)
++    return `\x1b[38;2;${r};${g};${b}m`
++  }
++  const rgb = /^rgb\((\d+),(\d+),(\d+)\)$/.exec(value)
++  assert.ok(rgb !== null, `expected a parseable theme color, got ${value}`)
++  return `\x1b[38;2;${rgb[1]};${rgb[2]};${rgb[3]}m`
++}
++
++const PROBE_THEME = 'probe:markdown-colors'
++const PROBE_COLORS = {
++  markdownEmphasis: '#E5C07B',
++  markdownStrong: '#F5A742',
++  markdownHeading: '#FAB283',
++  markdownListMarker: '#FAB283',
++  syntaxDefault: '#EEEEEE',
++}
++const disposeProbe = registerRuntimeThemeResolver(name =>
++  name === PROBE_THEME ? { ...getTheme('dark'), ...PROBE_COLORS } : undefined)
++const previousTheme = getActiveThemeName()
++try {
++  setActiveThemeName(PROBE_THEME)
++  const em = applyMarkdown('*italic*\n')
++  assert.ok(em.includes('\x1b[3m') && em.includes(fgSgr(PROBE_COLORS.markdownEmphasis)),
++    'emphasis keeps italic and applies markdownEmphasis: ' + JSON.stringify(em))
++  const strong = applyMarkdown('**bold**\n')
++  assert.ok(strong.includes('\x1b[1m') && strong.includes(fgSgr(PROBE_COLORS.markdownStrong)),
++    'strong keeps bold and applies markdownStrong: ' + JSON.stringify(strong))
++  for (const heading of ['# h1\n', '## h2\n', '### h3\n']) {
++    const out = applyMarkdown(heading)
++    assert.ok(out.includes(fgSgr(PROBE_COLORS.markdownHeading)),
++      'heading uses markdownHeading: ' + JSON.stringify(out))
++  }
++  const list = applyMarkdown('- item\n')
++  assert.ok(list.includes(fgSgr(PROBE_COLORS.markdownListMarker) + '-'),
++    'list marker uses markdownListMarker: ' + JSON.stringify(list))
++  const syntaxTheme = buildSyntaxTheme({ ...getTheme('dark'), syntaxDefault: PROBE_COLORS.syntaxDefault })
++  assert.equal(syntaxTheme.default('x'), chalkFromToken(PROBE_COLORS.syntaxDefault)('x'),
++    'syntax default uses syntaxDefault when set')
++
++  setActiveThemeName('dark')
++  const dark = getTheme('dark')
++  const legacyEm = applyMarkdown('*italic*\n')
++  assert.ok(legacyEm.includes('\x1b[3m') && !legacyEm.includes(fgSgr(PROBE_COLORS.markdownEmphasis)),
++    'empty markdownEmphasis keeps the inherited text color')
++  const legacyStrong = applyMarkdown('**bold**\n')
++  assert.ok(legacyStrong.includes('\x1b[1m') && !legacyStrong.includes(fgSgr(PROBE_COLORS.markdownStrong)),
++    'empty markdownStrong keeps the inherited text color')
++  const legacyHeading = applyMarkdown('## head\n')
++  assert.ok(legacyHeading.includes(fgSgr(dark.permission)),
++    'empty markdownHeading keeps the legacy H2 permission color')
++  const legacyList = applyMarkdown('- item\n')
++  assert.ok(legacyList.includes(fgSgr(dark.permission) + '-'),
++    'empty markdownListMarker falls back to permission')
++  assert.equal(buildSyntaxTheme(dark).default('x'), chalkFromToken(dark.syntaxVariable)('x'),
++    'empty syntaxDefault falls back to syntaxVariable')
++} finally {
++  setActiveThemeName(previousTheme)
++  disposeProbe()
++}
++
+ // -- 5. Unknown tokens fail closed --------------------------------------
+ 
+ // A fabricated token type no dispatcher branch knows: the raw source must
+diff --git a/scripts/verify-theme-prompt-panel.tsx b/scripts/verify-theme-prompt-panel.tsx
+new file mode 100644
+index 0000000..c0fc894
+--- /dev/null
++++ b/scripts/verify-theme-prompt-panel.tsx
+@@ -0,0 +1,246 @@
++/**
++ * Theme-driven user prompt panel regression (UserPromptMessage + PinnedTurnHeader).
++ *
++ * A theme with `userPromptBackground` renders both the transcript prompt bubble
++ * and the scrolled-up pinned prompt header as a three-row panel with only a
++ * left border; `promptBorder` paints that rail and `promptGlyph` paints the
++ * `❯ ` prefix. Built-in legacy themes keep the single-row bold
++ * `userPromptLabel` look with no border or fill.
++ *
++ * Run: node --import tsx/esm scripts/verify-theme-prompt-panel.tsx
++ */
++import './lib/fake-home.mjs'
++
++process.env.FORCE_COLOR = '3'
++process.env.DSH_TUI_LANG = 'en'
++delete process.env.TMUX
++
++const [
++  { PassThrough, Writable },
++  React,
++  { Terminal: XTerm },
++  ui,
++  { TerminalSizeContext },
++  { UserPromptMessage },
++  { PinnedTurnHeader },
++  { getTheme, registerRuntimeThemeResolver },
++  termTest,
++] = await Promise.all([
++  import('node:stream'),
++  import('react'),
++  import('@xterm/headless'),
++  import('../src/ui.js'),
++  import('../src/ink/components/TerminalSizeContext.js'),
++  import('../src/components/messages/UserPromptMessage.js'),
++  import('../src/screens/Chat.js'),
++  import('../src/theme.js'),
++  import('./lib/term-test.mjs'),
++])
++
++const { render, ThemeProvider, Box } = ui
++const { settled, viewportLines } = termTest
++
++const COLS = 80
++const ROWS = 24
++const PROBE = 'probe:prompt-panel'
++const COLORS = {
++  background: 0x141414,
++  border: 0x123456,
++  glyph: 0x7699fe,
++  text: 0xffffff,
++  legacyLabel: 0xd77757,
++}
++const probePalette = {
++  ...getTheme('dark'),
++  userPromptBackground: '#141414',
++  promptGlyph: '#7699FE',
++  promptBorder: '#123456',
++  text: '#FFFFFF',
++}
++const disposeProbe = registerRuntimeThemeResolver(name => name === PROBE ? probePalette : undefined)
++
++type TermCell = {
++  getChars(): string
++  isFgDefault(): boolean
++  getFgColor(): number
++  isBgDefault(): boolean
++  getBgColor(): number
++  isBold(): number
++}
++
++let failures = 0
++function check(name: string, ok: boolean, extra = ''): void {
++  console.log(`${ok ? 'PASS' : 'FAIL'}: ${name}${extra === '' ? '' : `  (${extra})`}`)
++  if (!ok) failures++
++}
++
++async function mount(theme: string, node: React.ReactNode) {
++  const term = new XTerm({ cols: COLS, rows: ROWS, scrollback: 0, allowProposedApi: true })
++  class FakeStdout extends Writable {
++    columns = COLS
++    rows = ROWS
++    isTTY = true
++    override _write(chunk: unknown, _e: BufferEncoding, cb: () => void): void {
++      term.write(String(chunk), cb)
++    }
++  }
++  class FakeStderr extends Writable {
++    isTTY = true
++    override _write(_c: unknown, _e: BufferEncoding, cb: () => void): void {
++      cb()
++    }
++  }
++  class FakeStdin extends PassThrough {
++    isTTY = true
++    isRaw = false
++    setRawMode(next: boolean): this {
++      this.isRaw = next
++      return this
++    }
++    override setEncoding(): this {
++      return this
++    }
++    ref(): this {
++      return this
++    }
++    unref(): this {
++      return this
++    }
++  }
++  const tree = (
++    <ThemeProvider theme={theme}>
++      <TerminalSizeContext.Provider value={{ columns: COLS, rows: ROWS }}>
++        <Box flexDirection="column" width={COLS}>{node}</Box>
++      </TerminalSizeContext.Provider>
++    </ThemeProvider>
++  )
++  const instance = await render(tree, {
++    stdout: new FakeStdout() as unknown as NodeJS.WriteStream,
++    stdin: new FakeStdin() as unknown as NodeJS.ReadStream,
++    stderr: new FakeStderr() as unknown as NodeJS.WriteStream,
++    exitOnCtrlC: false,
++    patchConsole: false,
++  })
++  return {
++    term,
++    rows: () => viewportLines(term).map(line => line.trimEnd()),
++    cell: (col: number, row: number): TermCell | undefined => {
++      const buffer = term.buffer.active
++      return buffer.getLine(buffer.baseY + row)?.getCell(col)
++    },
++    unmount: () => instance.unmount(),
++  }
++}
++
++function fgIs(cell: TermCell | undefined, want: number): boolean {
++  return cell !== undefined && !cell.isFgDefault() && (cell.getFgColor() & 0xffffff) === want
++}
++function bgIs(cell: TermCell | undefined, want: number): boolean {
++  return cell !== undefined && !cell.isBgDefault() && (cell.getBgColor() & 0xffffff) === want
++}
++const hex = (value: number): string => value.toString(16).padStart(6, '0')
++const colorReport = (cell: TermCell | undefined): string =>
++  cell === undefined
++    ? 'missing'
++    : `fg=${cell.isFgDefault() ? 'default' : hex(cell.getFgColor() & 0xffffff)} bg=${cell.isBgDefault() ? 'default' : hex(cell.getBgColor() & 0xffffff)} bold=${cell.isBold()}`
++
++try {
++  // --- Panel mode: UserPromptMessage ------------------------------------
++  {
++    const view = await mount(PROBE, (
++      <UserPromptMessage text="hello panel" marginTopOnTurn={false} />
++    ))
++    await settled(() => view.rows().some(line => line.includes('hello panel')))
++    const rows = view.rows()
++    check('panel/UserPromptMessage: three-row left-border-only panel',
++      rows[0] === '│' && rows[1] === '│  ❯ hello panel' && rows[2] === '│' && rows[3] === '',
++      JSON.stringify(rows.slice(0, 4)))
++    check('panel/UserPromptMessage: no top/right/bottom corners',
++      !rows.slice(0, 4).join('').match(/[┌┐└┘]/u))
++    const border = view.cell(0, 1)
++    check('panel/UserPromptMessage: border uses promptBorder on panel background',
++      border?.getChars() === '│' && fgIs(border, COLORS.border) && bgIs(border, COLORS.background),
++      colorReport(border))
++    const glyph = view.cell(3, 1)
++    check('panel/UserPromptMessage: ❯ prefix uses promptGlyph',
++      glyph !== undefined && glyph.getChars() === '❯' && fgIs(glyph, COLORS.glyph)
++      && bgIs(glyph, COLORS.background) && glyph.isBold() === 0,
++      colorReport(glyph))
++    const text = view.cell(5, 1)
++    check('panel/UserPromptMessage: body uses text color and normal weight',
++      text !== undefined && text.getChars() === 'h' && fgIs(text, COLORS.text)
++      && bgIs(text, COLORS.background) && text.isBold() === 0,
++      colorReport(text))
++    const padding = view.cell(20, 0)
++    check('panel/UserPromptMessage: top padding carries the panel background',
++      bgIs(padding, COLORS.background), colorReport(padding))
++    check('panel/UserPromptMessage: no border glyph leaked into the legacy row',
++      !rows[1]!.startsWith('❯'), rows[1]!)
++    view.unmount()
++  }
++
++  // --- Legacy fallback: UserPromptMessage -------------------------------
++  {
++    const view = await mount('dark', (
++      <UserPromptMessage text="hello legacy" marginTopOnTurn={false} />
++    ))
++    await settled(() => view.rows().some(line => line.includes('hello legacy')))
++    const rows = view.rows()
++    check('legacy/UserPromptMessage: single row, no panel/border',
++      rows[0] === '❯ hello legacy' && rows[1] === '', JSON.stringify(rows.slice(0, 2)))
++    const glyph = view.cell(0, 0)
++    const body = view.cell(2, 0)
++    check('legacy/UserPromptMessage: bold userPromptLabel tint',
++      glyph !== undefined && glyph.getChars() === '❯' && fgIs(glyph, COLORS.legacyLabel) && glyph.isBold() !== 0
++      && body !== undefined && body.getChars() === 'h' && fgIs(body, COLORS.legacyLabel) && body.isBold() !== 0,
++      `glyph ${colorReport(glyph)} / body ${colorReport(body)}`)
++    view.unmount()
++  }
++
++  // --- Panel mode: PinnedTurnHeader -------------------------------------
++  {
++    const view = await mount(PROBE, (
++      <PinnedTurnHeader text="pinned panel" onClick={() => {}} />
++    ))
++    await settled(() => view.rows().some(line => line.includes('pinned panel')))
++    const rows = view.rows()
++    check('panel/PinnedTurnHeader: three-row left-border-only panel',
++      rows[0] === '│' && rows[1] === '│  ❯ pinned panel' && rows[2] === '│' && rows[3] === '',
++      JSON.stringify(rows.slice(0, 4)))
++    const border = view.cell(0, 1)
++    check('panel/PinnedTurnHeader: border uses promptBorder (unified with UserPromptMessage)',
++      border?.getChars() === '│' && fgIs(border, COLORS.border) && bgIs(border, COLORS.background),
++      colorReport(border))
++    const glyph = view.cell(3, 1)
++    check('panel/PinnedTurnHeader: ❯ prefix uses promptGlyph',
++      glyph?.getChars() === '❯' && fgIs(glyph, COLORS.glyph) && bgIs(glyph, COLORS.background),
++      colorReport(glyph))
++    const text = view.cell(5, 1)
++    check('panel/PinnedTurnHeader: body uses text color and stays bold',
++      text !== undefined && text.getChars() === 'p' && fgIs(text, COLORS.text)
++      && bgIs(text, COLORS.background) && text.isBold() !== 0,
++      colorReport(text))
++    view.unmount()
++  }
++
++  // --- Legacy fallback: PinnedTurnHeader --------------------------------
++  {
++    const view = await mount('dark', (
++      <PinnedTurnHeader text="pinned legacy" onClick={() => {}} />
++    ))
++    await settled(() => view.rows().some(line => line.includes('pinned legacy')))
++    const rows = view.rows()
++    check('legacy/PinnedTurnHeader: single row, no panel/border',
++      rows[0] === '❯ pinned legacy' && rows[1] === '', JSON.stringify(rows.slice(0, 2)))
++    const glyph = view.cell(0, 0)
++    check('legacy/PinnedTurnHeader: bold userPromptLabel tint',
++      glyph !== undefined && glyph.getChars() === '❯' && fgIs(glyph, COLORS.legacyLabel) && glyph.isBold() !== 0,
++      colorReport(glyph))
++    view.unmount()
++  }
++} finally {
++  disposeProbe()
++}
++
++console.log(failures === 0 ? '\nALL PASS' : `\n${failures} 项失败`)
++process.exit(failures === 0 ? 0 : 1)
+diff --git a/scripts/verify-themes.mjs b/scripts/verify-themes.mjs
+index 9303e24..eb877a4 100644
+--- a/scripts/verify-themes.mjs
++++ b/scripts/verify-themes.mjs
+@@ -54,6 +54,7 @@ const {
+ const { contextBarSegmentColors } = await import('../src/screens/StatusMetrics.js')
+ const { ignitionColors } = await import('../src/trajectory/effortIgnition.js')
+ const { colorize } = await import('../src/ink/colorize.js')
++const { buildSyntaxTheme, chalkFromToken } = await import('../src/terminal-utils/syntaxTheme.js')
+ 
+ /** Keys added for the hardcoded chrome (context bar / effort ignition / caret). */
+ const CHROME_KEYS = [
+@@ -69,6 +70,20 @@ const CHROME_KEYS = [
+ /** The pre-theme segment ramp a palette without the keys falls back to. */
+ const FALLBACK_SEGMENTS = ['#22305F', '#2B3D78', '#344A92', '#4D6BFE', '#5A7CFF']
+ 
++/** Slots built-in palettes leave empty to keep their pre-key presentation. */
++const LEGACY_EMPTY_KEYS = new Set([
++  'userMessageBackground',
++  'cursor',
++  'inputBackground',
++  'syntaxDefault',
++  'markdownListMarker',
++  'markdownStrong',
++  'markdownEmphasis',
++  'markdownHeading',
++  'userPromptBackground',
++  'promptGlyph',
++])
++
+ const themesDir = join(tmpHome, '.dsh-tui', 'themes')
+ mkdirSync(themesDir, { recursive: true })
+ 
+@@ -174,17 +189,18 @@ check('palette: every built-in covers the full Theme contract', () => {
+   const reference = Object.keys(getTheme('dark')).sort()
+   // 键数本身就是契约：只比「期望集 vs 被测集」的话，从 `Theme` 与六套色板
+   // 同时删一键会让两边一起缩水，消费方拿到的 `undefined` 无人咬。
+-  assert.equal(reference.length, 83, 'Theme contract key count')
++  assert.equal(reference.length, 90, 'Theme contract key count')
+   for (const name of THEME_NAMES) {
+     const palette = getTheme(name)
+     assert.deepEqual(Object.keys(palette).sort(), reference, `${name} key set`)
+     for (const [key, value] of Object.entries(palette)) {
+-      // The three slots upstream deliberately keeps empty: the user turn gets no
+-      // fill, only its label color; an empty caret means the inverse-video block
+-      // (a theme only declares `cursor` to split the caret off it); an empty
+-      // input background is the claude brand pair's transparent prompt box —
+-      // the terminal background shows through there by design.
+-      if (key === 'userMessageBackground' || key === 'cursor' || key === 'inputBackground') continue
++      // Slots upstream deliberately keeps empty: the user turn gets no fill,
++      // only its label color; an empty caret means the inverse-video block (a
++      // theme only declares `cursor` to split the caret off it); an empty input
++      // background is the claude brand pair's transparent prompt box; and the
++      // extended presentation slots keep the legacy rendering path until a
++      // theme opts in.
++      if (LEGACY_EMPTY_KEYS.has(key)) continue
+       assert.ok(typeof value === 'string' && value !== '', `${name}.${key} is empty`)
+     }
+   }
+@@ -195,6 +211,24 @@ check('palette: every built-in covers the full Theme contract', () => {
+   )
+ })
+ 
++check('palette: extended presentation slots default empty on built-ins', () => {
++  const extendedKeys = [
++    'syntaxDefault',
++    'markdownListMarker',
++    'markdownStrong',
++    'markdownEmphasis',
++    'markdownHeading',
++    'userPromptBackground',
++    'promptGlyph',
++  ]
++  for (const name of THEME_NAMES) {
++    const palette = getTheme(name)
++    for (const key of extendedKeys) {
++      assert.equal(palette[key], '', `${name}.${key}`)
++    }
++  }
++})
++
+ check('palette: the sakura family keeps the mist family role split', () => {
+   assert.equal(getTheme('pink-night').text, 'rgb(240,228,233)', 'dark ink stays light')
+   assert.equal(getTheme('pink-day').toolCardBackground, 'rgb(249,236,241)', 'light palette uses a panel surface')
+@@ -362,6 +396,26 @@ check('parse: invalid color skipped, valid sibling kept', () => {
+   assert.equal(spec.colors.text, '#E8E6E0')
+ })
+ 
++check('parse: extended presentation keys are accepted and overlay the base', () => {
++  const extended = {
++    syntaxDefault: '#111111',
++    markdownListMarker: '#222222',
++    markdownStrong: '#333333',
++    markdownEmphasis: '#444444',
++    markdownHeading: '#555555',
++    userPromptBackground: '#666666',
++    promptGlyph: '#777777',
++  }
++  const spec = parseCustomTheme(JSON.stringify({ base: 'dark', colors: extended }), 'extended.json')
++  assert.ok(spec)
++  assert.deepEqual(spec.colors, extended)
++  const theme = buildTheme(spec)
++  for (const [key, value] of Object.entries(extended)) {
++    assert.equal(theme[key], value, `extended key ${key}`)
++  }
++  assert.equal(theme.accent, getTheme('dark').accent)
++})
++
+ check('parse: every accepted color form passes', () => {
+   assert.ok(isValidThemeColor('#abc'))
+   assert.ok(isValidThemeColor('#aabbcc'))
+@@ -407,6 +461,18 @@ check('render: every accepted color form paints, whitespace included', () => {
+   assert.equal(colorize('x', undefined, 'background'), 'x')
+ })
+ 
++check('syntax: default token reads syntaxDefault and falls back to syntaxVariable', () => {
++  const dark = getTheme('dark')
++  assert.equal(buildSyntaxTheme(dark).default('x'), chalkFromToken(dark.syntaxVariable)('x'))
++  const spec = parseCustomTheme(
++    JSON.stringify({ base: 'dark', colors: { syntaxDefault: '#123456' } }),
++    'syntax.json',
++  )
++  assert.ok(spec)
++  const themed = buildTheme(spec)
++  assert.equal(buildSyntaxTheme(themed).default('x'), chalkFromToken('#123456')('x'))
++})
++
+ check('load: missing file is silent (undefined, no warning added)', () => {
+   const before = warnings.length
+   assert.equal(loadCustomTheme('does-not-exist'), undefined)
+diff --git a/src/components/EffortChargeGlyph.tsx b/src/components/EffortChargeGlyph.tsx
+index 6c30daf..79c7ffb 100644
+--- a/src/components/EffortChargeGlyph.tsx
++++ b/src/components/EffortChargeGlyph.tsx
+@@ -13,10 +13,15 @@
+  *
+  * 时钟复用 Ink core 共享时钟，且只在充能未满的那 150ms 内订阅；稳态
+  * 零定时器、零重渲染，前缀色取记忆化常量。
++ *
++ * 非最高档时若主题设置了 `promptGlyph`，则用该颜色渲染前缀；空值保持
++ * 原行为（默认前景色，工作状态 dim）。
+  */
+ import React, { useContext, useEffect, useReducer, useState } from 'react'
+ import { Text, useTheme } from '../ui.js'
+ import { ClockContext } from '../ink/components/ClockContext.js'
++import type { Color } from '../ink/styles.js'
++import { getTheme } from '../theme.js'
+ import { accentRamp, ignitionColors } from '../trajectory/effortIgnition.js'
+ import { rgbString } from '../trajectory/motion.js'
+ import { interpolateColor } from './Spinner/spinnerUtils.js'
+@@ -38,6 +43,7 @@ export function EffortChargeGlyph({
+ }): React.ReactNode {
+   const clock = useContext(ClockContext)
+   const [themeName] = useTheme()
++  const glyphColor = (getTheme(themeName).promptGlyph || undefined) as Color | undefined
+   const [chargeStartedAt, setChargeStartedAt] = useState<number | null>(null)
+   const [prevEffort, setPrevEffort] = useState(effort)
+   const [, forceRender] = useReducer((tick: number) => tick + 1, 0)
+@@ -71,7 +77,7 @@ export function EffortChargeGlyph({
+     return clock.subscribe(() => forceRender(), /* keepAlive */ true)
+   }, [charging, clock])
+ 
+-  if (!topActive) return <Text dimColor={working}>❯ </Text>
++  if (!topActive) return <Text color={glyphColor} dimColor={working}>❯ </Text>
+   const ramp = accentRamp(ignitionColors(themeName))
+   if (!charging) {
+     // Steady state re-derives on every render (two allocations + one blend
+diff --git a/src/components/messages/UserPromptMessage.tsx b/src/components/messages/UserPromptMessage.tsx
+index ee766cc..4a665ac 100644
+--- a/src/components/messages/UserPromptMessage.tsx
++++ b/src/components/messages/UserPromptMessage.tsx
+@@ -1,5 +1,7 @@
+ import React from 'react'
+-import { Box, Text, useTerminalSize } from '../../ui.js'
++import { Box, Text, useTheme, useTerminalSize } from '../../ui.js'
++import { getTheme } from '../../theme.js'
++import type { Color } from '../../ink/styles.js'
+ import { POINTER } from '../../terminal-utils/figures.js'
+ import { stringWidth } from '../../ink/stringWidth.js'
+ import { wrapWidth } from '../../sessions/format.js'
+@@ -15,10 +17,10 @@ type Props = {
+ }
+ 
+ /**
+- * User prompt bubble: `❯ text` in bold userPromptLabel tint with no background
+- * fill (Kimi Code style: the user turn gets a distinct bold tint — the
+- * kernel-rotated brand colour of the active theme — so it reads apart from
+- * assistant text; only selection mode paints a highlight).
++ * User prompt bubble. An empty `userPromptBackground` keeps the legacy
++ * bold `userPromptLabel` tint with no fill; a set value renders a
++ * single-left-border panel with that background and normal text color.
++ * `promptGlyph`, when set, colors the `❯ ` prefix.
+  */
+ export function UserPromptMessage({
+   text,
+@@ -27,6 +29,11 @@ export function UserPromptMessage({
+   onClick,
+ }: Props): React.ReactNode {
+   const { columns } = useTerminalSize()
++  const [themeName] = useTheme()
++  const theme = getTheme(themeName)
++  const hasBackground = theme.userPromptBackground !== ''
++  const glyphColor: '' | Color =
++    hasBackground && theme.promptGlyph !== '' ? theme.promptGlyph as Color : ''
+   const promptPrefix = `${POINTER} `
+   const prefixWidth = stringWidth(promptPrefix)
+   // Wrap here instead of letting Ink wrap the whole Text node. Ink starts an
+@@ -35,7 +42,9 @@ export function UserPromptMessage({
+   // Leave a small safety margin for the ScrollBox edge/scrollbar. The Text
+   // nodes below are explicitly wrapped, so they must never be wrapped again by
+   // Ink; a second wrap would move the continuation back to column zero.
+-  const lines = wrapWidth(text, Math.max(1, columns - prefixWidth - 3))
++  // The panel reserves 1 left border + 2 left padding + 2 right padding.
++  const chromeWidth = hasBackground ? 5 : 0
++  const lines = wrapWidth(text, Math.max(1, columns - prefixWidth - 3 - chromeWidth))
+   const continuationIndent = ' '.repeat(prefixWidth)
+   // No hover tooltip here, deliberately: the message is pre-wrapped so every
+   // visual line is already on screen — a float would only repeat visible
+@@ -46,13 +55,33 @@ export function UserPromptMessage({
+     <Box
+       flexDirection="column"
+       marginTop={marginTopOnTurn ? 1 : 0}
+-      backgroundColor={isSelected ? 'messageActionsBackground' : undefined}
+-      paddingRight={1}
++      backgroundColor={
++        isSelected ? 'messageActionsBackground' : hasBackground ? 'userPromptBackground' : undefined
++      }
++      paddingRight={hasBackground ? 2 : 1}
++      borderStyle={hasBackground ? 'single' : undefined}
++      borderTop={hasBackground ? false : undefined}
++      borderBottom={hasBackground ? false : undefined}
++      borderRight={hasBackground ? false : undefined}
++      borderLeft={hasBackground ? true : undefined}
++      borderColor={hasBackground ? 'promptBorder' : undefined}
++      paddingTop={hasBackground ? 1 : undefined}
++      paddingBottom={hasBackground ? 1 : undefined}
++      paddingLeft={hasBackground ? 2 : undefined}
+       onClick={onClick}
+     >
+       {lines.map((line, index) => (
+-        <Text key={index} color="userPromptLabel" bold wrap="truncate-end">
+-          {index === 0 ? `${POINTER} ` : continuationIndent}
++        <Text
++          key={index}
++          color={hasBackground ? 'text' : 'userPromptLabel'}
++          bold={!hasBackground}
++          wrap="truncate-end"
++        >
++          {index === 0 && glyphColor !== ''
++            ? <Text color={glyphColor}>{promptPrefix}</Text>
++            : index === 0
++              ? promptPrefix
++              : continuationIndent}
+           {line}
+         </Text>
+       ))}
+diff --git a/src/screens/Chat.tsx b/src/screens/Chat.tsx
+index 2215c8e..5b88160 100644
+--- a/src/screens/Chat.tsx
++++ b/src/screens/Chat.tsx
+@@ -20,6 +20,7 @@ import { isPlainReturnInput } from '../utils/modifiers.js'
+ import { actionMatches, effectiveComboDisplay, primaryComboString } from '../utils/keymap.js'
+ import { formatTokens } from '../terminal-utils/format.js'
+ import { formatClock } from '../trajectory/format.js'
++import { stringWidth } from '../ink/stringWidth.js'
+ import { homeDir } from '../utils/paths.js'
+ import { displayWorkingDirectory } from '../sessions/format.js'
+ import { sessionWorkingDirectory } from '../channel/working-directory.js'
+@@ -27,6 +28,7 @@ import { execFileNoThrow } from '../utils/execFileNoThrow.js'
+ import type { LlmModelInfo, LlmProviderInfo } from '../adapter/ports/channel-view.js'
+ import type { CustomAcpManagerHost } from '../adapter/ports/acp-backends.js'
+ import { cleanBlockLines, cleanCommandReport, cleanRenderText, cleanScalarText } from '../dsh-adapter/sanitize.js'
++import type { Color } from '../ink/styles.js'
+ import { readModelRecents, recordModelUse, type ModelRecentsRef } from '../modelRecents.js'
+ import { isAcpKernelEntry, normalizeAcpBackendTarget, resolveBackendCommandLine, slashTokenAtCaret, WORKING_GATE_NOTICES } from '../commands.js'
+ import { presetRemovedMessage, takePresetFallbackNotices } from '../preset-migration.js'
+@@ -124,7 +126,7 @@ import type { KernelBackendId } from '../kernelPrefs.js'
+ import { modeDisplayName } from '../sessionModes.js'
+ import { PERMISSION_PRESET_AUTO, permissionPresetLabel } from '../permissionPresetLabels.js'
+ import { listThemeCatalog } from '../themeCatalog.js'
+-import { AUTO_THEME_NAME, getAutoThemeBase } from '../theme.js'
++import { AUTO_THEME_NAME, getAutoThemeBase, getTheme } from '../theme.js'
+ import { FRAME_PRESETS, PRESET_NAMES } from '../components/activityFrames.js'
+ import { btwThreads } from '../components/sidePanel/btw/threads.js'
+ import { getBtwContextBudget, getBtwContextTurns } from '../tuiDisplayPrefs.js'
+@@ -8186,10 +8188,12 @@ export function Chat({
+  * once that prompt has scrolled out above it, so it tracks which turn the
+  * user is reading instead of always carrying the latest prompt. With no
+  * such prompt (it still sits on the top row, or the logo owns the top) the
+- * row renders blank rather than repeat on-screen text. Fixed at 1 row so
+- * the ScrollBox never shifts when the text changes or goes blank.
++ * row renders blank rather than repeat on-screen text. Fixed height (1 row
++ * for legacy themes, 3 rows for themes with a userPromptBackground panel)
++ * so the ScrollBox never shifts when the text changes or goes blank.
++ * Exported for the focused prompt-panel regression.
+  */
+-function PinnedTurnHeader({
++export function PinnedTurnHeader({
+   text,
+   onClick,
+ }: {
+@@ -8197,21 +8201,60 @@ function PinnedTurnHeader({
+   onClick: () => void
+ }): React.ReactNode {
+   const { columns } = useTerminalSize()
+-  if (text === null) return <Box flexShrink={0} width="100%" height={1} />
+-  // A one-row Box does not clip its children. Flatten hard line breaks before
+-  // truncating, otherwise later prompt lines paint down the transcript gutter.
+-  const label = cleanRenderText(`${POINTER} ${text}`, Math.max(1, columns - 1))
++  const [themeName] = useTheme()
++  const theme = getTheme(themeName)
++  const hasPanel = theme.userPromptBackground !== ''
++  if (text === null) return <Box flexShrink={0} width="100%" height={hasPanel ? 3 : 1} />
++  if (!hasPanel) {
++    // A one-row Box does not clip its children. Flatten hard line breaks before
++    // truncating, otherwise later prompt lines paint down the transcript gutter.
++    const label = cleanRenderText(`${POINTER} ${text}`, Math.max(1, columns - 1))
++    return (
++      <Box
++        flexShrink={0}
++        width="100%"
++        height={1}
++        overflow="hidden"
++        paddingRight={1}
++        onClick={onClick}
++      >
++        <Text color="userPromptLabel" bold wrap="truncate-end">
++          {label}
++        </Text>
++      </Box>
++    )
++  }
++  const prefix = `${POINTER} `
++  const label = cleanRenderText(text, Math.max(1, columns - 5 - stringWidth(prefix)))
++  const glyphColor: '' | Color = theme.promptGlyph !== '' ? theme.promptGlyph as Color : ''
+   return (
+     <Box
+       flexShrink={0}
+       width="100%"
+-      height={1}
++      height={3}
+       overflow="hidden"
+-      paddingRight={1}
++      backgroundColor="userPromptBackground"
++      borderStyle="single"
++      borderTop={false}
++      borderBottom={false}
++      borderRight={false}
++      borderLeft
++      borderColor="promptBorder"
++      paddingTop={1}
++      paddingBottom={1}
++      paddingLeft={2}
++      paddingRight={2}
+       onClick={onClick}
+     >
+-      <Text color="userPromptLabel" bold wrap="truncate-end">
+-        {label}
++      <Text color="text" bold wrap="truncate-end">
++        {glyphColor !== ''
++          ? (
++              <>
++                <Text color={glyphColor}>{prefix}</Text>
++                {label}
++              </>
++            )
++          : `${prefix}${label}`}
+       </Text>
+     </Box>
+   )
+diff --git a/src/terminal-utils/markdown.ts b/src/terminal-utils/markdown.ts
+index 2e487cd..c7019f7 100644
+--- a/src/terminal-utils/markdown.ts
++++ b/src/terminal-utils/markdown.ts
+@@ -413,12 +413,12 @@ export function formatCodeBody(token: Tokens.Code, highlight: CliHighlight | nul
+ 
+ function renderEmphasis(token: Tokens.Em, state: RenderState): string {
+   const inner = token.tokens.map(child => dispatch(child, inlineChildren(state))).join('')
+-  return chalk.italic(inner)
++  return chalk.italic(colorize(inner, getActiveTheme().markdownEmphasis, 'foreground'))
+ }
+ 
+ function renderStrong(token: Tokens.Strong, state: RenderState): string {
+   const inner = token.tokens.map(child => dispatch(child, inlineChildren(state))).join('')
+-  return chalk.bold(inner)
++  return chalk.bold(colorize(inner, getActiveTheme().markdownStrong, 'foreground'))
+ }
+ 
+ /** Double-tilde strikethrough; marked's del tokenizer never pairs single
+@@ -460,19 +460,23 @@ function renderHeading(token: Tokens.Heading, state: RenderState): string {
+   // Blue-primary ladder (kimi-style): H1 gets the mist brand blue +
+   // underline, H2 the lighter border blue, then H3 bold, H4 bold italic,
+   // H5 italic subtle and H6 subtle, so each level reads one step quieter.
++  // A theme-level `markdownHeading` overrides the hue while keeping each
++  // level's weight/underline/italic treatment.
+   const theme = getActiveTheme()
++  const headingColor = theme.markdownHeading
++  const tint = (color: string): string => colorize(text, color, 'foreground')
+   const styled =
+     token.depth === 1
+-      ? chalk.bold.underline(colorize(text, theme.accent, 'foreground'))
++      ? chalk.bold.underline(tint(headingColor || theme.accent))
+       : token.depth === 2
+-        ? chalk.bold(colorize(text, theme.permission, 'foreground'))
++        ? chalk.bold(tint(headingColor || theme.permission))
+         : token.depth === 3
+-          ? chalk.bold(text)
++          ? chalk.bold(headingColor !== '' ? tint(headingColor) : text)
+           : token.depth === 4
+-            ? chalk.bold.italic(text)
++            ? chalk.bold.italic(headingColor !== '' ? tint(headingColor) : text)
+             : token.depth === 5
+-              ? chalk.italic(colorize(text, theme.subtle, 'foreground'))
+-              : colorize(text, theme.subtle, 'foreground')
++              ? chalk.italic(tint(headingColor || theme.subtle))
++              : tint(headingColor || theme.subtle)
+   // One trailing newline: blank rows below a heading come from the
+   // source's own blank lines (the following space token), not from here.
+   return styled + EOL
+@@ -566,7 +570,8 @@ function renderListItem(token: Tokens.ListItem, state: RenderState): string {
+     }
+   }
+   if (raw !== '') segments.push({ text: raw, preindented: false })
+-  const tinted = colorize(marker, getActiveTheme().permission, 'foreground')
++  const activeTheme = getActiveTheme()
++  const tinted = colorize(marker, activeTheme.markdownListMarker || activeTheme.permission, 'foreground')
+   const bodyIndent = ' '.repeat(bodyHang)
+   let out = `${indent}${tinted} ${taskMark}`
+   let firstLine = true
+diff --git a/src/terminal-utils/syntaxTheme.ts b/src/terminal-utils/syntaxTheme.ts
+index 60a9dae..e418641 100644
+--- a/src/terminal-utils/syntaxTheme.ts
++++ b/src/terminal-utils/syntaxTheme.ts
+@@ -9,7 +9,8 @@ import type { Theme } from '../theme.js'
+ 
+ /** highlight.js token classes -> theme syntax tokens. `default` catches
+  *  every unmapped class so cli-highlight's own yellow never leaks through
+- *  (issue #250, P2-6). */
++ *  (issue #250, P2-6); it reads `syntaxDefault` and falls back to
++ *  `syntaxVariable` when the theme leaves that slot empty. */
+ export const SYNTAX_CLASS_TO_TOKEN: Record<string, string> = {
+   keyword: 'syntaxKeyword',
+   built_in: 'syntaxKeyword',
+@@ -37,7 +38,7 @@ export const SYNTAX_CLASS_TO_TOKEN: Record<string, string> = {
+   meta: 'syntaxPunctuation',
+   symbol: 'syntaxConstant',
+   regexp: 'syntaxConstant',
+-  default: 'syntaxVariable',
++  default: 'syntaxDefault',
+ }
+ 
+ const HEX3_RE = /^#([0-9a-fA-F]{3})$/
+@@ -95,7 +96,9 @@ export function buildSyntaxTheme(
+   const parsedByValue = new Map<string, (text: string) => string>()
+   for (let i = 0; i < SYNTAX_CLASS_ENTRIES.length; i++) {
+     const [tokenClass, tokenKey] = SYNTAX_CLASS_ENTRIES[i]!
+-    const value = palette[tokenKey]
++    const value = tokenKey === 'syntaxDefault'
++      ? (palette.syntaxDefault || palette.syntaxVariable)
++      : palette[tokenKey]
+     if (value === undefined) continue
+     let style = parsedByValue.get(value)
+     if (style === undefined) {
+diff --git a/src/theme.ts b/src/theme.ts
+index ec1c9d7..51ccdc8 100644
+--- a/src/theme.ts
++++ b/src/theme.ts
+@@ -55,6 +55,8 @@ export type Theme = {
+   ide: string
+   promptBorder: string
+   promptBorderShimmer: string
++  /** Input prompt `❯ ` prefix color; empty keeps the legacy default/dim style. */
++  promptGlyph: string
+   text: string
+   inverseText: string
+   inactive: string
+@@ -101,6 +103,16 @@ export type Theme = {
+   syntaxOperator: string
+   syntaxPunctuation: string
+   syntaxConstant: string
++  /** Unclassified/plain syntax token color; empty falls back to `syntaxVariable`. */
++  syntaxDefault: string
++  /** Markdown list-marker color; empty falls back to `permission`. */
++  markdownListMarker: string
++  /** Markdown bold text color; empty keeps the inherited text color. */
++  markdownStrong: string
++  /** Markdown italic/emphasis text color; empty keeps the inherited text color. */
++  markdownEmphasis: string
++  /** Markdown heading color; empty keeps the legacy per-level colors. */
++  markdownHeading: string
+   // Agent colors
+   // Grove colors
+   professionalBlue: string
+@@ -130,6 +142,8 @@ export type Theme = {
+   /** Input/editor background color. */
+   inputBackground: string
+   userMessageBackground: string
++  /** User prompt panel background; empty keeps the legacy no-fill bold tint. */
++  userPromptBackground: string
+   userMessageBackgroundHover: string
+   messageActionsBackground: string
+   selectionBg: string
+@@ -327,6 +341,13 @@ const MIST_BAR_RAMP: ContextBarRamp = {
+  * the palette reads calm rather than cyber-hard on a dark terminal.
+  */
+ const darkTheme: Theme = {
++  promptGlyph: '',
++  syntaxDefault: '',
++  markdownListMarker: '',
++  markdownStrong: '',
++  markdownEmphasis: '',
++  markdownHeading: '',
++  userPromptBackground: '',
+   autoAccept: rgb('#B3A0D4'), // Soft violet
+   bashBorder: rgb('#D194AE'), // Mist rose
+   accent: rgb('#7DA1DE'), // Accent Soft — mist brand blue
+@@ -517,6 +538,13 @@ const claudeDarkTheme: Theme = {
+  * surface-alt #E4D9E5).
+  */
+ const lightTheme: Theme = {
++  promptGlyph: '',
++  syntaxDefault: '',
++  markdownListMarker: '',
++  markdownStrong: '',
++  markdownEmphasis: '',
++  markdownHeading: '',
++  userPromptBackground: '',
+   autoAccept: rgb('#9B86B8'), // Muted violet (from surface-alt pink-mist)
+   bashBorder: rgb('#C07A93'), // Muted rose (from surface-alt pink-mist)
+   accent: rgb('#3F6CC4'), // Primary Blue — brand
+@@ -894,6 +922,13 @@ const codexPaperTheme: Theme = {
+  * ThemeProvider, then consults the optional runtime resolver.
+  */
+ const darkAnsiTheme: Theme = {
++  promptGlyph: '',
++  syntaxDefault: '',
++  markdownListMarker: '',
++  markdownStrong: '',
++  markdownEmphasis: '',
++  markdownHeading: '',
++  userPromptBackground: '',
+   autoAccept: 'ansi:magentaBright',
+   bashBorder: 'ansi:magentaBright',
+   accent: 'ansi:blueBright',
+@@ -1004,6 +1039,13 @@ const PINK_BAR_RAMP: ContextBarRamp = {
+  * rather than neon on a dark terminal. Role base: `dark`.
+  */
+ const pinkNightTheme: Theme = {
++  promptGlyph: '',
++  syntaxDefault: '',
++  markdownListMarker: '',
++  markdownStrong: '',
++  markdownEmphasis: '',
++  markdownHeading: '',
++  userPromptBackground: '',
+   autoAccept: rgb('#B598D9'),
+   bashBorder: rgb('#E08CA8'),
+   accent: rgb('#F27BA6'),
+@@ -1096,6 +1138,13 @@ const pinkNightTheme: Theme = {
+  * `light`.
+  */
+ const pinkDayTheme: Theme = {
++  promptGlyph: '',
++  syntaxDefault: '',
++  markdownListMarker: '',
++  markdownStrong: '',
++  markdownEmphasis: '',
++  markdownHeading: '',
++  userPromptBackground: '',
+   autoAccept: rgb('#8F6BAC'),
+   bashBorder: rgb('#C05C7E'),
+   accent: rgb('#DE6E96'),
+@@ -1187,8 +1236,8 @@ const pinkDayTheme: Theme = {
+ /**
+  * Sakura Pink in the 16 standard ANSI colors, for terminals without truecolor.
+  * Magenta carries brand, matching the truecolor variants. Role base:
+- * `dark-ansi`, deliberately: the 16-color space has no pink slots, so 58 of
+- * the 83 keys are the base's own values and only the ones listed here shift.
++ * `dark-ansi`, deliberately: the 16-color space has no pink slots, so most of
++ * the 90 keys are the base's own values and only the ones listed here shift.
+  * `cursor` stays empty like every other built-in (the inverse-video caret).
+  */
+ const pinkAnsiTheme: Theme = {
+-- 
+2.34.1
+

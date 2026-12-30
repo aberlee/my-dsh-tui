@@ -1,0 +1,14 @@
+# Local test artifacts, logs, screenshots
+/test-output/
+
+# Large local profile backups
+/backup-profile-*.tar.gz
+
+# Generated release archives and their outer checksums
+/dist/*.tar.gz
+/dist/*.zip
+/dist/SHA256SUMS
+
+# OS/editor files
+.DS_Store
+Thumbs.db

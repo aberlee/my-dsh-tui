@@ -1,0 +1,410 @@
+--- a/lib/bundle/chunks/chunk-L7U3GHRA.js
++++ b/lib/bundle/chunks/chunk-L7U3GHRA.js
+@@ -1919,11 +1919,11 @@
+ }
+ function renderEmphasis(token, state) {
+   const inner = token.tokens.map((child) => dispatch(child, inlineChildren(state))).join("");
+-  return chalk2.italic(inner);
++  return chalk2.italic(colorize(inner, getActiveTheme().markdownEmphasis, "foreground"));
+ }
+ function renderStrong(token, state) {
+   const inner = token.tokens.map((child) => dispatch(child, inlineChildren(state))).join("");
+-  return chalk2.bold(inner);
++  return chalk2.bold(colorize(inner, getActiveTheme().markdownStrong, "foreground"));
+ }
+ function renderDel(token, state) {
+   const inner = token.tokens.map((child) => dispatch(child, inlineChildren(state))).join("");
+@@ -1941,7 +1941,9 @@
+ function renderHeading(token, state) {
+   const text = token.tokens.map((child) => dispatch(child, fresh(state))).join("");
+   const theme = getActiveTheme();
+-  const styled = token.depth === 1 ? chalk2.bold.underline(colorize(text, theme.accent, "foreground")) : token.depth === 2 ? chalk2.bold(colorize(text, theme.permission, "foreground")) : token.depth === 3 ? chalk2.bold(text) : token.depth === 4 ? chalk2.bold.italic(text) : token.depth === 5 ? chalk2.italic(colorize(text, theme.subtle, "foreground")) : colorize(text, theme.subtle, "foreground");
++  const headingColor = theme.markdownHeading || "";
++  const paintHeading = (fallback) => headingColor ? colorize(text, headingColor, "foreground") : fallback;
++  const styled = token.depth === 1 ? chalk2.bold.underline(paintHeading(colorize(text, theme.accent, "foreground"))) : token.depth === 2 ? chalk2.bold(paintHeading(colorize(text, theme.permission, "foreground"))) : token.depth === 3 ? chalk2.bold(paintHeading(text)) : token.depth === 4 ? chalk2.bold.italic(paintHeading(text)) : token.depth === 5 ? chalk2.italic(paintHeading(colorize(text, theme.subtle, "foreground"))) : paintHeading(colorize(text, theme.subtle, "foreground"));
+   return styled + EOL;
+ }
+ function renderImage(token, state) {
+@@ -1998,7 +2000,8 @@
+     }
+   }
+   if (raw !== "") segments.push({ text: raw, preindented: false });
+-  const tinted = colorize(marker, getActiveTheme().permission, "foreground");
++  const activeTheme = getActiveTheme();
++  const tinted = colorize(marker, activeTheme.markdownListMarker || activeTheme.permission, "foreground");
+   const bodyIndent = " ".repeat(bodyHang);
+   let out = `${indent}${tinted} ${taskMark}`;
+   let firstLine = true;
+--- a/lib/bundle/chunks/chunk-4UQTAZ4L.js
++++ b/lib/bundle/chunks/chunk-4UQTAZ4L.js
+@@ -86,6 +86,13 @@
+   // lighter blue
+ };
+ var darkTheme = {
++  markdownListMarker: "",
++  markdownStrong: "",
++  markdownEmphasis: "",
++  markdownHeading: "",
++  userPromptBackground: "",
++  syntaxDefault: "",
++  promptGlyph: "",
+   autoAccept: rgb("#B3A0D4"),
+   // Soft violet
+   bashBorder: rgb("#D194AE"),
+@@ -217,6 +224,13 @@
+   subagentStatusFailed: rgb("#DA8A93")
+ };
+ var claudeDarkTheme = {
++  markdownListMarker: "",
++  markdownStrong: "",
++  markdownEmphasis: "",
++  markdownHeading: "",
++  userPromptBackground: "",
++  syntaxDefault: "",
++  promptGlyph: "",
+   ...darkTheme,
+   // ── 品牌 / 焦点（陶土橙 #D77757）──
+   accent: rgb("#D77757"),
+@@ -311,6 +325,13 @@
+   subagentStatusFailed: rgb("#D96B5F")
+ };
+ var lightTheme = {
++  markdownListMarker: "",
++  markdownStrong: "",
++  markdownEmphasis: "",
++  markdownHeading: "",
++  userPromptBackground: "",
++  syntaxDefault: "",
++  promptGlyph: "",
+   autoAccept: rgb("#9B86B8"),
+   // Muted violet (from surface-alt pink-mist)
+   bashBorder: rgb("#C07A93"),
+@@ -432,6 +453,13 @@
+   subagentStatusFailed: rgb("#C65D6B")
+ };
+ var claudePaperTheme = {
++  markdownListMarker: "",
++  markdownStrong: "",
++  markdownEmphasis: "",
++  markdownHeading: "",
++  userPromptBackground: "",
++  syntaxDefault: "",
++  promptGlyph: "",
+   ...lightTheme,
+   // ── 品牌 / 焦点（深化陶土橙 #C96442）──
+   accent: rgb("#C96442"),
+@@ -522,6 +550,13 @@
+   subagentStatusFailed: rgb("#BB5148")
+ };
+ var codexLavenderTheme = {
++  markdownListMarker: "",
++  markdownStrong: "",
++  markdownEmphasis: "",
++  markdownHeading: "",
++  userPromptBackground: "",
++  syntaxDefault: "",
++  promptGlyph: "",
+   ...darkTheme,
+   // ── 品牌 / 焦点（薰衣草紫 #A69BE8 主、#C5BFEE 亮）──
+   accent: rgb("#A69BE8"),
+@@ -615,6 +650,13 @@
+   subagentStatusFailed: rgb("#D9727C")
+ };
+ var codexPaperTheme = {
++  markdownListMarker: "",
++  markdownStrong: "",
++  markdownEmphasis: "",
++  markdownHeading: "",
++  userPromptBackground: "",
++  syntaxDefault: "",
++  promptGlyph: "",
+   ...lightTheme,
+   // ── 品牌 / 焦点（深化薰衣草紫 #8A7ED9 / #6B5CC8）──
+   accent: rgb("#8A7ED9"),
+@@ -705,6 +747,13 @@
+   subagentStatusFailed: rgb("#C45A66")
+ };
+ var darkAnsiTheme = {
++  markdownListMarker: "",
++  markdownStrong: "",
++  markdownEmphasis: "",
++  markdownHeading: "",
++  userPromptBackground: "",
++  syntaxDefault: "",
++  promptGlyph: "",
+   autoAccept: "ansi:magentaBright",
+   bashBorder: "ansi:magentaBright",
+   accent: "ansi:blueBright",
+@@ -807,6 +856,13 @@
+   // pale petal tip
+ };
+ var pinkNightTheme = {
++  markdownListMarker: "",
++  markdownStrong: "",
++  markdownEmphasis: "",
++  markdownHeading: "",
++  userPromptBackground: "",
++  syntaxDefault: "",
++  promptGlyph: "",
+   autoAccept: rgb("#B598D9"),
+   bashBorder: rgb("#E08CA8"),
+   accent: rgb("#F27BA6"),
+@@ -895,6 +951,13 @@
+   cursor: ""
+ };
+ var pinkDayTheme = {
++  markdownListMarker: "",
++  markdownStrong: "",
++  markdownEmphasis: "",
++  markdownHeading: "",
++  userPromptBackground: "",
++  syntaxDefault: "",
++  promptGlyph: "",
+   autoAccept: rgb("#8F6BAC"),
+   bashBorder: rgb("#C05C7E"),
+   accent: rgb("#DE6E96"),
+--- a/lib/bundle/chunks/chunk-GYMGQVII.js
++++ b/lib/bundle/chunks/chunk-GYMGQVII.js
+@@ -48,7 +48,7 @@
+   meta: "syntaxPunctuation",
+   symbol: "syntaxConstant",
+   regexp: "syntaxConstant",
+-  default: "syntaxVariable"
++  default: "syntaxDefault"
+ };
+ var HEX3_RE = /^#([0-9a-fA-F]{3})$/;
+ var HEX6_RE = /^#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?$/;
+@@ -92,7 +92,7 @@
+   const parsedByValue = /* @__PURE__ */ new Map();
+   for (let i = 0; i < SYNTAX_CLASS_ENTRIES.length; i++) {
+     const [tokenClass, tokenKey] = SYNTAX_CLASS_ENTRIES[i];
+-    const value = palette[tokenKey];
++    const value = tokenKey === "syntaxDefault" ? palette.syntaxDefault || palette.syntaxVariable : palette[tokenKey];
+     if (value === void 0) continue;
+     let style = parsedByValue.get(value);
+     if (style === void 0) {
+--- a/lib/bundle/dsh-adapter/plugin.js
++++ b/lib/bundle/dsh-adapter/plugin.js
+@@ -11052,22 +11052,52 @@
+   onClick
+ }) {
+   const { columns } = useTerminalSize();
++  const [themeName] = useTheme();
++  const promptBackground = getTheme(themeName).userPromptBackground ?? "";
++  const promptGlyph = getTheme(themeName).promptGlyph ?? "";
++  const hasBackground = promptBackground !== "";
++  const glyphColor = hasBackground && promptGlyph !== "" ? promptGlyph : "";
+   const promptPrefix = `${POINTER} `;
+   const prefixWidth = stringWidth(promptPrefix);
+-  const lines = wrapWidth(text, Math.max(1, columns - prefixWidth - 3));
++  const chromeWidth = hasBackground ? 5 : 0;
++  const lines = wrapWidth(text, Math.max(1, columns - prefixWidth - 3 - chromeWidth));
+   const continuationIndent = " ".repeat(prefixWidth);
++  const boxProps = {
++    flexDirection: "column",
++    marginTop: marginTopOnTurn ? 1 : 0,
++    backgroundColor: isSelected ? "messageActionsBackground" : hasBackground ? "userPromptBackground" : void 0,
++    paddingRight: hasBackground ? 2 : 1,
++    onClick
++  };
++  if (hasBackground) {
++    boxProps.borderStyle = "single";
++    boxProps.borderTop = false;
++    boxProps.borderBottom = false;
++    boxProps.borderRight = false;
++    boxProps.borderLeft = true;
++    boxProps.borderColor = "promptBorder";
++    boxProps.paddingTop = 1;
++    boxProps.paddingBottom = 1;
++    boxProps.paddingLeft = 2;
++  }
+   return /* @__PURE__ */ jsx7(
+     ThemedBox_default,
+     {
+-      flexDirection: "column",
+-      marginTop: marginTopOnTurn ? 1 : 0,
+-      backgroundColor: isSelected ? "messageActionsBackground" : void 0,
+-      paddingRight: 1,
+-      onClick,
+-      children: lines.map((line, index) => /* @__PURE__ */ jsxs7(ThemedText, { color: "userPromptLabel", bold: true, wrap: "truncate-end", children: [
+-        index === 0 ? `${POINTER} ` : continuationIndent,
+-        line
+-      ] }, index))
++      ...boxProps,
++      children: lines.map((line, index) => {
++        const lineColor = hasBackground ? "text" : "userPromptLabel";
++        const bold = !hasBackground;
++        if (glyphColor === "") {
++          return /* @__PURE__ */ jsxs7(ThemedText, { color: lineColor, bold, wrap: "truncate-end", children: [
++            index === 0 ? `${POINTER} ` : continuationIndent,
++            line
++          ] }, index);
++        }
++        return /* @__PURE__ */ jsxs7(ThemedText, { color: lineColor, bold, wrap: "truncate-end", children: [
++          index === 0 ? /* @__PURE__ */ jsx7(ThemedText, { color: glyphColor, bold, children: `${POINTER} ` }) : continuationIndent,
++          line
++        ] }, index);
++      })
+     }
+   );
+ }
+@@ -13765,6 +13795,7 @@
+ }) {
+   const clock = useContext4(ClockContext);
+   const [themeName] = useTheme();
++  const glyphColor = getTheme(themeName).promptGlyph || void 0;
+   const [chargeStartedAt, setChargeStartedAt] = useState2(null);
+   const [prevEffort, setPrevEffort] = useState2(effort);
+   const [, forceRender] = useReducer((tick) => tick + 1, 0);
+@@ -13789,7 +13820,7 @@
+       true
+     );
+   }, [charging, clock]);
+-  if (!topActive) return /* @__PURE__ */ jsx20(ThemedText, { dimColor: working, children: "\u276F " });
++  if (!topActive) return /* @__PURE__ */ jsx20(ThemedText, { color: glyphColor, dimColor: working, children: "\u276F " });
+   const ramp = accentRamp(ignitionColors(themeName));
+   if (!charging) {
+     const color = rgbString(ramp.full);
+@@ -26701,18 +26732,62 @@
+   onClick
+ }) {
+   const { columns } = useTerminalSize();
+-  if (text === null) return /* @__PURE__ */ jsx40(ThemedBox_default, { flexShrink: 0, width: "100%", height: 1 });
+-  const label = cleanRenderText(`${POINTER} ${text}`, Math.max(1, columns - 1));
++  const [themeName] = useTheme();
++  const theme = getTheme(themeName);
++  const promptBackground = theme.userPromptBackground ?? "";
++  const promptGlyph = theme.promptGlyph ?? "";
++  const hasPanel = promptBackground !== "";
++  if (text === null) return /* @__PURE__ */ jsx40(ThemedBox_default, { flexShrink: 0, width: "100%", height: hasPanel ? 3 : 1 });
++  if (!hasPanel) {
++    const label = cleanRenderText(`${POINTER} ${text}`, Math.max(1, columns - 1));
++    return /* @__PURE__ */ jsx40(
++      ThemedBox_default,
++      {
++        flexShrink: 0,
++        width: "100%",
++        height: 1,
++        overflow: "hidden",
++        paddingRight: 1,
++        onClick,
++        children: /* @__PURE__ */ jsx40(ThemedText, { color: "userPromptLabel", bold: true, wrap: "truncate-end", children: label })
++      }
++    );
++  }
++  const prefix = `${POINTER} `;
++  const prefixWidth = stringWidth(prefix);
++  const label = cleanRenderText(text, Math.max(1, columns - 5 - prefixWidth));
++  const glyphColor = promptGlyph !== "" ? promptGlyph : "";
+   return /* @__PURE__ */ jsx40(
+     ThemedBox_default,
+     {
+       flexShrink: 0,
+       width: "100%",
+-      height: 1,
++      height: 3,
+       overflow: "hidden",
+-      paddingRight: 1,
++      backgroundColor: "userPromptBackground",
++      borderStyle: "single",
++      borderTop: false,
++      borderBottom: false,
++      borderRight: false,
++      borderLeft: true,
++      borderColor: "promptBorder",
++      paddingTop: 1,
++      paddingBottom: 1,
++      paddingLeft: 2,
++      paddingRight: 2,
+       onClick,
+-      children: /* @__PURE__ */ jsx40(ThemedText, { color: "userPromptLabel", bold: true, wrap: "truncate-end", children: label })
++      children: /* @__PURE__ */ jsxs34(
++        ThemedText,
++        {
++          color: "text",
++          bold: true,
++          wrap: "truncate-end",
++          children: glyphColor === "" ? `${prefix}${label}` : [
++            /* @__PURE__ */ jsx40(ThemedText, { color: glyphColor, children: prefix }, "glyph"),
++            label
++          ]
++        }
++      )
+     }
+   );
+ }
+--- a/lib/types/theme.d.ts
++++ b/lib/types/theme.d.ts
+@@ -94,6 +94,16 @@
+     syntaxOperator: string;
+     syntaxPunctuation: string;
+     syntaxConstant: string;
++    /** Unclassified/plain syntax token color; empty falls back to `syntaxVariable`. */
++    syntaxDefault?: string;
++    /** Markdown list-marker color; empty/absent falls back to `permission`. */
++    markdownListMarker?: string;
++    /** Markdown bold text color; empty/absent keeps the inherited text color. */
++    markdownStrong?: string;
++    /** Markdown italic/emphasis text color; empty/absent keeps the inherited text color. */
++    markdownEmphasis?: string;
++    /** Markdown heading color; empty/absent keeps the legacy per-level colors. */
++    markdownHeading?: string;
+     professionalBlue: string;
+     chromeYellow: string;
+     contextBarSystem: string;
+@@ -116,6 +126,10 @@
+     inputBackground: string;
+     userMessageBackground: string;
+     userMessageBackgroundHover: string;
++    /** User prompt bubble background; empty keeps the legacy no-fill bold tint. */
++    userPromptBackground?: string;
++    /** Input prompt `❯ ` prefix color; empty keeps the legacy default/dim style. */
++    promptGlyph?: string;
+     messageActionsBackground: string;
+     selectionBg: string;
+     bashMessageBackgroundColor: string;
+@@ -260,4 +274,4 @@
+ export declare function getActiveThemeName(): ThemeName;
+ export declare function getActiveTheme(): Theme;
+ export {};
+-//# sourceMappingURL=theme.d.ts.map
+\ No newline at end of file
++//# sourceMappingURL=theme.d.ts.map
+--- a/lib/types/components/messages/UserPromptMessage.d.ts
++++ b/lib/types/components/messages/UserPromptMessage.d.ts
+@@ -9,11 +9,10 @@
+     onClick?(event: ClickEvent): void;
+ };
+ /**
+- * User prompt bubble: `❯ text` in bold userPromptLabel tint with no background
+- * fill (Kimi Code style: the user turn gets a distinct bold tint — the
+- * kernel-rotated brand colour of the active theme — so it reads apart from
+- * assistant text; only selection mode paints a highlight).
++ * User prompt bubble. An empty `userPromptBackground` keeps the legacy
++ * bold `userPromptLabel` tint with no fill; a set value renders a bordered
++ * panel with that background and normal text color.
+  */
+ export declare function UserPromptMessage({ text, marginTopOnTurn, isSelected, onClick, }: Props): React.ReactNode;
+ export {};
+-//# sourceMappingURL=UserPromptMessage.d.ts.map
+\ No newline at end of file
++//# sourceMappingURL=UserPromptMessage.d.ts.map
+--- a/lib/types/components/EffortChargeGlyph.d.ts
++++ b/lib/types/components/EffortChargeGlyph.d.ts
+@@ -13,6 +13,9 @@
+  *
+  * 时钟复用 Ink core 共享时钟，且只在充能未满的那 150ms 内订阅；稳态
+  * 零定时器、零重渲染，前缀色取记忆化常量。
++ *
++ * 非最高档时若主题设置了 `promptGlyph`，则用该高亮颜色渲染前缀；
++ * 空值保持原行为（默认前景色，工作状态 dim）。
+  */
+ import React from 'react';
+ export declare function EffortChargeGlyph({ effort, levels, working, }: {
+@@ -23,4 +26,4 @@
+     /** 模型工作中时前缀照旧压暗（既有语义）。 */
+     working: boolean;
+ }): React.ReactNode;
+-//# sourceMappingURL=EffortChargeGlyph.d.ts.map
+\ No newline at end of file
++//# sourceMappingURL=EffortChargeGlyph.d.ts.map
