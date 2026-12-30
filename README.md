@@ -1,22 +1,49 @@
-# dsh-TUI OC Theme Patch
+# my-dsh-tui
 
-面向 [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI) 的 OC 风格主题与主题配色能力扩展。
+个人维护的 dsh-TUI 相关工具与补丁集合，目前包含环境安装脚本与 OC 主题补丁。
+
+## 环境安装脚本：`install-dsh-tui.sh`
+
+在 Linux x64 上一键完成：
+
+1. 从 nodejs.org 获取最新稳定版 Node.js 的 `linux-x64` 压缩包，校验 SHA-256 后解压到 `$HOME/node-v<version>-linux-x64`，并把其 `bin` 目录写入 shell 启动文件（`~/.bashrc`、`~/.profile`，存在时也包含 zsh 配置）的 PATH 管理块；
+2. 使用该 Node 自带的 npm 全局安装最新版 `pnpm`；
+3. 继续使用 npm 全局安装最新版 `@deepseek-ai/dsh` 和 `@deepseek-harness-tui/dsh-tui`。
+
+用法：
+
+```bash
+chmod +x install-dsh-tui.sh
+./install-dsh-tui.sh
+source ~/.bashrc   # 或重新打开终端
+```
+
+说明：
+- npm 全局包安装在该 Node 目录下（`$NPM_CONFIG_PREFIX` 指向解压目录），不需要 sudo。
+- 可选环境变量：
+  - `NODE_VERSION=vX.Y.Z`：安装指定 Node.js 版本（默认取官方 `latest` 稳定版）
+  - `NODE_MIRROR=https://npmmirror.com/mirrors/node`：指定 Node.js 下载镜像
+- 脚本可重复执行：已安装相同 Node 版本时会跳过下载/解压，PATH 管理块会原地更新而不会重复追加。
+- 需要系统具备 `curl`（或 `wget`）、`tar`；缺少 `xz` 时自动回退到 `.tar.gz`。
+
+## OC Theme Patch（dsh-TUI 0.22.1）
 
 - **当前适配版本**：dsh-TUI `0.22.1`（上游 tag `v0.22.1`，commit `e16ced9`）
 - **对应上游提案**：[Discussion #2331](https://github.com/ccch1mneyyy/dsh-TUI/discussions/2331)
 - **当前版本 tag**：`v0.22.1`
 
-## 功能
+### 功能
 
 - 主题新增 7 个可选配色键：`syntaxDefault`、`markdownListMarker`、`markdownStrong`、`markdownEmphasis`、`markdownHeading`、`userPromptBackground`、`promptGlyph`
 - Markdown 标题/强调/列表标记、代码默认 token、用户提示面板、`❯` 前缀可独立配色
 - 内置主题不设置新键时保持旧行为，不影响切换内置主题
 - 附带 OC 风格静态主题 `oc-dark` / `oc-light`（`promptBorder` 与 `promptGlyph` 统一为蓝色）
 
-## 仓库内容
+### 仓库内容
 
 | 路径 | 说明 |
 | --- | --- |
+| `install-dsh-tui.sh` | Node.js + pnpm + dsh + dsh-tui 一键安装脚本 |
 | `dist/dsh-tui-0.22.1-oc-theme-patch/` | 可分发 patch 包源文件：安装/卸载脚本、两种补丁、主题 JSON、README、`SHA256SUMS` |
 | `LOCAL-UPGRADE.md` | 本地自用与后续 release 升级清单 |
 | `build-and-sync-local.sh` | 本地 release 分支构建、聚焦回归与 `sync-profile` 一键脚本 |
@@ -25,15 +52,15 @@
 
 本地测试输出、profile 备份、生成的压缩包（`dist/*.tar.gz`、`dist/*.zip`）已被 `.gitignore` 忽略，不纳入版本管理。
 
-## 使用方式
+### 使用方式
 
 - **快速安装（免编译，已安装 dsh-tui 0.22.1）**：进入 `dist/dsh-tui-0.22.1-oc-theme-patch/`，执行 `./install-quick.sh`
 - **从源码构建**：按 `dist/dsh-tui-0.22.1-oc-theme-patch/README.md` 的“方式二”应用源码补丁并运行 `pnpm build`、`sync-profile`
 
 详细说明见 `dist/dsh-tui-0.22.1-oc-theme-patch/README.md`。
 
-## 版本管理约定
+### 版本管理约定
 
 - `main` 保存当前适配状态。
-- 每个适配的 dsh-TUI release 对应一个 tag，例如 `v0.22.1`；若同一上游版本下需要修订补丁，可使用 `v0.22.1-oc.2` 这类 tag。
+- OC 主题补丁适配的 dsh-TUI release 对应 tag，例如 `v0.22.1`；若同一上游版本下需要修订补丁，可使用 `v0.22.1-oc.2` 这类 tag。
 - 适配新 release 时：更新对应版本的补丁/主题/脚本和文档，提交后打新 tag；分发的压缩包按需重新生成，不提交到 Git。
