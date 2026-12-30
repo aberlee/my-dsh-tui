@@ -46,8 +46,9 @@ source ~/.bashrc   # 或重新打开终端
 2. **Profile 包** `dsh-tui-offline-profile-<dsh-tui-ver>-linux-x64.tar.gz`
    - `profile/`：`package.json`、`cordis.yml`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、干净默认 `cordis.patch.yml`（`[]`）、`node_modules/`（排除 `.modules.yaml`）
    - 包内含 `install-offline-profile.sh`：安装/升级到 `${DSH_HOME:-$HOME/.dsh}/profiles/dsh-tui`，升级前备份旧 profile，并保留用户已有 `cordis.patch.yml` 与 `.plugin-manager/`
+   - `themes/oc-*.json`：离线打包时会从对应版本的 `dist/my-dsh-tui-oc-theme/dsh-tui-<ver>-oc-theme-patch/themes/`（可用 `DSH_TUI_THEMES_DIR` 指定其他目录，否则回退到本机 `~/.dsh-tui/themes/`）收集 OC 主题 JSON；安装时放入 `${DSH_TUI_THEMES_DIR:-$HOME/.dsh-tui/themes}`，已有同名且内容不同的主题会保留不覆盖
 
-不会打入本机运行数据与配置：`~/.dsh` 下的会话/凭据/storages、用户 `cordis.patch.yml`、`~/.dsh-tui`（偏好、主题、历史）、`~/.config/opencode` / `~/.local/share/opencode` / `~/.cache/opencode`、`test-output/`、backup 文件等。`pnpm` 不包含在工具包中。
+不会打入本机运行数据与配置：`~/.dsh` 下的会话/凭据/storages、用户 `cordis.patch.yml`、`~/.dsh-tui`（偏好、历史、自定义/修改过的主题；仅附带上述 OC 主题 JSON）、`~/.config/opencode` / `~/.local/share/opencode` / `~/.cache/opencode`、`test-output/`、backup 文件等。`pnpm` 不包含在工具包中。
 
 每次打包会清理输出目录中同类型的旧离线包（只保留当前版本 + `install-offline.sh`）；想保留旧版本请用 `--out` 指向其他目录。
 

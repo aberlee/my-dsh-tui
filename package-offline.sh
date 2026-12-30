@@ -6,8 +6,9 @@
 #      + minimal @opencode/cli (when installed)
 #   2. profile bundle: ~/.dsh/profiles/dsh-tui scaffolding + node_modules (no user config/logs)
 #
-# Both bundles include an installer script and README; user data, credentials,
-# sessions, themes, and local configuration are never included.
+# Both bundles include an installer script and README; bundled OC theme JSONs
+# (when available) ride along in the profile bundle. User data, credentials,
+# sessions, preferences, custom themes, and local configuration are never included.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,6 +41,8 @@ Environment overrides:
   DSH_PKG_DIR      Global @deepseek-ai/dsh package directory
   DSH_TUI_PKG_DIR  Global @deepseek-harness-tui/dsh-tui package directory
   OPENCODE_PKG_DIR Global @opencode/cli package directory
+  DSH_TUI_THEMES_DIR  OC theme JSON source directory (default: matching
+                    dist/ OC patch themes, fallback ~/.dsh-tui/themes)
   DSH_OFFLINE_OUT_DIR  Output directory
 EOF
 }
@@ -118,6 +121,37 @@ if [ "$TOOLS_ONLY" -eq 0 ]; then
   [ "$(pkg_name "$PROFILE_TUI_DIR")" = "@deepseek-harness-tui/dsh-tui" ] || die "unexpected profile dsh-tui package: $PROFILE_TUI_DIR"
   PROFILE_TUI_VERSION="$(pkg_version "$PROFILE_TUI_DIR")"
   [ -d "$PROFILE_DIR/node_modules" ] || die "profile node_modules missing: $PROFILE_DIR/node_modules"
+
+  OC_THEME_FILES=()
+  OC_THEME_SOURCE_DIR=""
+  if [ -n "${DSH_TUI_THEMES_DIR:-}" ]; then
+    [ -d "$DSH_TUI_THEMES_DIR" ] || die "theme source directory not found: $DSH_TUI_THEMES_DIR"
+    shopt -s nullglob
+    OC_THEME_FILES=("$DSH_TUI_THEMES_DIR"/oc-*.json)
+    shopt -u nullglob
+    [ "${#OC_THEME_FILES[@]}" -gt 0 ] || die "no oc-*.json theme files found in $DSH_TUI_THEMES_DIR"
+    OC_THEME_SOURCE_DIR="$DSH_TUI_THEMES_DIR"
+  else
+    files=()
+    for d in \
+      "$SCRIPT_DIR/dist/my-dsh-tui-oc-theme/dsh-tui-${PROFILE_TUI_VERSION}-oc-theme-patch/themes" \
+      "$HOME/.dsh-tui/themes"; do
+      [ -d "$d" ] || continue
+      shopt -s nullglob
+      files=("$d"/oc-*.json)
+      shopt -u nullglob
+      if [ "${#files[@]}" -gt 0 ]; then
+        OC_THEME_SOURCE_DIR="$d"
+        OC_THEME_FILES=("${files[@]}")
+        break
+      fi
+    done
+  fi
+  if [ -n "$OC_THEME_SOURCE_DIR" ]; then
+    info "OC themes source: $OC_THEME_SOURCE_DIR (${#OC_THEME_FILES[@]} file(s))"
+  else
+    warn "no oc-*.json OC theme files found; profile bundle will not include OC themes"
+  fi
 fi
 
 mkdir -p "$OUT_DIR"
@@ -407,6 +441,7 @@ TARGET=""
 KEEP_BACKUP=1
 ALLOW_RUNNING=0
 info() { printf '[install-offline-profile] %s\n' "$*"; }
+warn() { printf '[install-offline-profile] WARN: %s\n' "$*" >&2; }
 die() { printf '[install-offline-profile] ERROR: %s\n' "$*" >&2; exit 1; }
 
 find_target_users() {
@@ -509,11 +544,15 @@ Options:
 Existing profile is backed up next to the target (.bak.<timestamp>), and the
 existing cordis.patch.yml plus .plugin-manager are preserved. Fresh installs get
 a clean default cordis.patch.yml ([]). Sessions, credentials, storages, and
-~/.dsh-tui settings are never touched.
+~/.dsh-tui preferences/history are never touched.
 
 Before replacing an existing profile, the installer checks whether any running
 process (for example dsh, dsh-tui, or a plugin process) is using it and aborts
 early. Stop those processes first, or pass --allow-running.
+
+Bundled OC themes (themes/oc-*.json) are installed to the themes directory
+(default: ~/.dsh-tui/themes, override with DSH_TUI_THEMES_DIR). Existing theme
+files with different contents are preserved.
 EOF
 }
 
@@ -581,6 +620,34 @@ if [ -n "$BACKUP" ]; then
 fi
 [ -f "$TARGET/package.json" ] || die "installed profile is missing package.json"
 [ -d "$TARGET/node_modules/@deepseek-harness-tui/dsh-tui" ] || die "installed profile is missing dsh-tui node_modules"
+
+if [ -d "$SCRIPT_DIR/themes" ]; then
+  if [ -z "${DSH_TUI_THEMES_DIR:-}" ] && [ -z "${HOME:-}" ]; then
+    warn "HOME is not set; skipping bundled OC themes"
+  else
+    THEMES_DIR="${DSH_TUI_THEMES_DIR:-$HOME/.dsh-tui/themes}"
+    theme_count=0
+    for theme_src in "$SCRIPT_DIR"/themes/*.json; do
+      [ -f "$theme_src" ] || continue
+      theme_count=$((theme_count + 1))
+      theme_name="$(basename "$theme_src")"
+      theme_dst="$THEMES_DIR/$theme_name"
+      if [ -f "$theme_dst" ]; then
+        if cmp -s "$theme_src" "$theme_dst"; then
+          info "Theme already up to date: $theme_dst"
+        else
+          warn "Keeping existing theme that differs from bundled copy: $theme_dst"
+        fi
+        continue
+      fi
+      mkdir -p "$THEMES_DIR"
+      cp -p -- "$theme_src" "$theme_dst"
+      chmod 644 "$theme_dst"
+      info "Installed theme: $theme_dst"
+    done
+    [ "$theme_count" -gt 0 ] || info "No bundled OC theme files found; skipping theme install."
+  fi
+fi
 ROLLBACK=0
 
 info "Profile installed at: $TARGET"
@@ -601,7 +668,9 @@ Rollback (if needed):
 $ROLLBACK_LINE
 Notes:
   - User config cordis.patch.yml and .plugin-manager were preserved on upgrade.
-  - Sessions, credentials, storages, themes, and ~/.dsh-tui preferences are untouched.
+  - Sessions, credentials, storages, and ~/.dsh-tui preferences are untouched.
+  - Missing bundled OC themes are installed to ~/.dsh-tui/themes (or
+    DSH_TUI_THEMES_DIR); existing theme files are preserved.
 EOF
 INSTALL_PROFILE_EOF
   chmod 755 "$file"
@@ -694,13 +763,14 @@ write_profile_readme() {
 - `package.json`、`cordis.yml`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`
 - 干净的默认 `cordis.patch.yml`（空的 `[]` 模板）
 - `node_modules/` 运行依赖（已排除 pnpm 生成的 `.modules.yaml` 本地元数据）
+- `themes/oc-*.json`：配套的 OC 风格主题 JSON（若打包时找到）
 
 ## 不包含
 
 - 原机器的用户配置 `cordis.patch.yml`（例如自定义 provider/API 地址）
 - 运行日志 `.plugin-manager/`
 - `~/.dsh` 下的会话、凭据、storages、配置
-- `~/.dsh-tui` 下的偏好、主题、历史
+- `~/.dsh-tui` 下的偏好、历史、用户自定义/修改过的主题（包内仅附带 OC 主题 JSON，并在目标机缺失时安装）
 
 ## 安装 / 升级
 
@@ -718,11 +788,12 @@ cd @PROFILE_BASENAME@
 1. 将现有 profile 改名为 `<profile>.bak.<时间戳>` 备份；
 2. 复制新 profile；
 3. 若为升级且旧 profile 中存在 `cordis.patch.yml`，将其恢复覆盖默认模板；同时保留 `.plugin-manager/`；
-4. 失败时自动回滚到备份。
+4. 将包内 `themes/oc-*.json` 安装到 `${DSH_TUI_THEMES_DIR:-$HOME/.dsh-tui/themes}`；目标机已有同名主题且内容不同时保留现有文件，不覆盖；
+5. 失败时自动回滚到备份。
 
 若目标 profile 正在被运行中的 dsh / dsh-tui 使用，脚本会在修改前检测并中止；请先退出相关会话再重试（也可用 `--allow-running` 强制继续，但不推荐）。
 
-全新环境会得到干净的默认 `cordis.patch.yml`（`[]`），之后按需配置 provider/API key；会话、凭据、主题等用户数据完全不受影响。
+全新环境会得到干净的默认 `cordis.patch.yml`（`[]`），之后按需配置 provider/API key；会话、凭据等用户数据完全不受影响。缺失的 OC 主题会安装到 `~/.dsh-tui/themes/`，已有主题不会被覆盖。
 
 ## 升级后验证
 
@@ -840,6 +911,16 @@ PATCH_EOF
   # Local pnpm metadata contains machine-specific absolute store paths.
   rm -f -- "$PROFILE_STAGE/node_modules/.modules.yaml"
   assert_in_stage "$PROFILE_STAGE/node_modules"
+
+  if [ "${#OC_THEME_FILES[@]}" -gt 0 ]; then
+    THEMES_STAGE="$PROFILE_ROOT/themes"
+    mkdir -p "$THEMES_STAGE"
+    for theme in "${OC_THEME_FILES[@]}"; do
+      copy_item "$theme" "$THEMES_STAGE/$(basename "$theme")"
+    done
+    assert_in_stage "$THEMES_STAGE"
+    info "Staged OC themes: ${OC_THEME_FILES[*]##*/}"
+  fi
 
   write_profile_installer "$PROFILE_ROOT/install-offline-profile.sh"
   write_profile_readme "$PROFILE_ROOT/README.md"

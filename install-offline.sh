@@ -39,6 +39,7 @@ Options:
 
 The bundled installers still back up an existing runtime/profile and preserve
 existing cordis.patch.yml, .plugin-manager, sessions, credentials, and ~/.dsh-tui.
+Bundled OC theme JSONs are installed into ~/.dsh-tui/themes when missing.
 They refuse to replace a runtime/profile that is being used by running processes
 (for example the opencode background service or open dsh/dsh-tui sessions) unless
 --allow-running is given.
