@@ -1,4 +1,4 @@
-From c9327b2954ab1954a16ff4331e0b642d28d3b47c Mon Sep 17 00:00:00 2001
+From 12ceb904c598508e89e38f1404b17013f926406c Mon Sep 17 00:00:00 2001
 From: aberlee <aberlee@163.com>
 Date: Tue, 29 Dec 2026 10:49:03 +0800
 Subject: [PATCH] local(theme): add OC prompt panel and markdown color support
@@ -654,7 +654,7 @@ index ee766cc..4a665ac 100644
          </Text>
        ))}
 diff --git a/src/screens/Chat.tsx b/src/screens/Chat.tsx
-index 2215c8e..5b88160 100644
+index 5e1ffbe..e337dd5 100644
 --- a/src/screens/Chat.tsx
 +++ b/src/screens/Chat.tsx
 @@ -20,6 +20,7 @@ import { isPlainReturnInput } from '../utils/modifiers.js'
@@ -666,7 +666,7 @@ index 2215c8e..5b88160 100644
  import { displayWorkingDirectory } from '../sessions/format.js'
  import { sessionWorkingDirectory } from '../channel/working-directory.js'
 @@ -27,6 +28,7 @@ import { execFileNoThrow } from '../utils/execFileNoThrow.js'
- import type { LlmModelInfo, LlmProviderInfo } from '../adapter/ports/channel-view.js'
+ import type { LlmModelInfo, LlmProviderInfo, SubagentTokenRequestScope } from '../adapter/ports/channel-view.js'
  import type { CustomAcpManagerHost } from '../adapter/ports/acp-backends.js'
  import { cleanBlockLines, cleanCommandReport, cleanRenderText, cleanScalarText } from '../dsh-adapter/sanitize.js'
 +import type { Color } from '../ink/styles.js'
@@ -682,7 +682,7 @@ index 2215c8e..5b88160 100644
  import { FRAME_PRESETS, PRESET_NAMES } from '../components/activityFrames.js'
  import { btwThreads } from '../components/sidePanel/btw/threads.js'
  import { getBtwContextBudget, getBtwContextTurns } from '../tuiDisplayPrefs.js'
-@@ -8186,10 +8188,12 @@ export function Chat({
+@@ -8197,10 +8199,12 @@ export function Chat({
   * once that prompt has scrolled out above it, so it tracks which turn the
   * user is reading instead of always carrying the latest prompt. With no
   * such prompt (it still sits on the top row, or the logo owns the top) the
@@ -698,7 +698,7 @@ index 2215c8e..5b88160 100644
    text,
    onClick,
  }: {
-@@ -8197,21 +8201,60 @@ function PinnedTurnHeader({
+@@ -8208,21 +8212,60 @@ function PinnedTurnHeader({
    onClick: () => void
  }): React.ReactNode {
    const { columns } = useTerminalSize()

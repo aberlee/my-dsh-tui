@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Quick installer for the dsh-tui 0.22.1 OC theme patch (no source build needed).
+# Quick installer for the dsh-tui 0.22.2 OC theme patch (no source build needed).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PATCH="$SCRIPT_DIR/patches/installed-profile-0.22.1.patch"
+PATCH="$SCRIPT_DIR/patches/installed-profile-0.22.2.patch"
 THEMES_SRC="$SCRIPT_DIR/themes"
 TARGET="${DSH_TUI_PKG:-${DSH_HOME:-$HOME/.dsh}/profiles/dsh-tui/node_modules/@deepseek-harness-tui/dsh-tui}"
 THEMES_DIR="${DSH_TUI_THEMES_DIR:-$HOME/.dsh-tui/themes}"
-BACKUP_DIR="${OC_THEME_BACKUP_DIR:-$HOME/.dsh-tui/oc-theme-backup/0.22.1}"
-EXPECTED_VERSION="0.22.1"
+BACKUP_DIR="${OC_THEME_BACKUP_DIR:-$HOME/.dsh-tui/oc-theme-backup/0.22.2}"
+EXPECTED_VERSION="0.22.2"
 FILES=(
-  lib/bundle/chunks/chunk-L7U3GHRA.js
+  lib/bundle/chunks/chunk-32SUL3GG.js
   lib/bundle/chunks/chunk-4UQTAZ4L.js
   lib/bundle/chunks/chunk-GYMGQVII.js
   lib/bundle/dsh-adapter/plugin.js
@@ -23,17 +23,17 @@ usage() {
   cat <<'EOF'
 Usage: ./install-quick.sh [--target <dsh-tui-package-dir>]
 
-Applies the compiled-code patch to an installed @deepseek-harness-tui/dsh-tui 0.22.1
+Applies the compiled-code patch to an installed @deepseek-harness-tui/dsh-tui 0.22.2
 package and installs oc-dark / oc-light into ~/.dsh-tui/themes/.
 
 Environment overrides:
   DSH_HOME                  DSH home directory (default: ~/.dsh)
   DSH_TUI_PKG              Installed package directory (overrides --target)
   DSH_TUI_THEMES_DIR       Static theme directory (default: ~/.dsh-tui/themes)
-  OC_THEME_BACKUP_DIR      Backup directory (default: ~/.dsh-tui/oc-theme-backup/0.22.1)
+  OC_THEME_BACKUP_DIR      Backup directory (default: ~/.dsh-tui/oc-theme-backup/0.22.2)
 
 Requirements: git, node (for package check and node --check), and an installed
-dsh-tui 0.22.1 package whose compiled files match the public 0.22.1 release.
+dsh-tui 0.22.2 package whose compiled files match the public 0.22.2 release.
 EOF
 }
 
@@ -72,7 +72,7 @@ if (cd "$TARGET" && git apply --reverse --check "$PATCH" >/dev/null 2>&1); then
 else
   (cd "$TARGET" && git apply --check "$PATCH") || {
     echo "ERROR: compiled-code patch does not apply cleanly to this installed package." >&2
-    echo "It must match the public dsh-tui 0.22.1 build; use the source-patch method instead." >&2
+    echo "It must match the public dsh-tui 0.22.2 build; use the source-patch method instead." >&2
     exit 1
   }
   for rel in "${FILES[@]}"; do
@@ -86,7 +86,7 @@ else
 fi
 
 for rel in \
-  lib/bundle/chunks/chunk-L7U3GHRA.js \
+  lib/bundle/chunks/chunk-32SUL3GG.js \
   lib/bundle/chunks/chunk-4UQTAZ4L.js \
   lib/bundle/chunks/chunk-GYMGQVII.js \
   lib/bundle/dsh-adapter/plugin.js; do

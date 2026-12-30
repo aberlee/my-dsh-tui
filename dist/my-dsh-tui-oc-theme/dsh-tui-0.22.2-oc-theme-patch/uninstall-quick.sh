@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Uninstaller for the dsh-tui 0.22.1 OC theme patch.
+# Uninstaller for the dsh-tui 0.22.2 OC theme patch.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PATCH="$SCRIPT_DIR/patches/installed-profile-0.22.1.patch"
+PATCH="$SCRIPT_DIR/patches/installed-profile-0.22.2.patch"
 THEMES_SRC="$SCRIPT_DIR/themes"
 TARGET="${DSH_TUI_PKG:-${DSH_HOME:-$HOME/.dsh}/profiles/dsh-tui/node_modules/@deepseek-harness-tui/dsh-tui}"
 THEMES_DIR="${DSH_TUI_THEMES_DIR:-$HOME/.dsh-tui/themes}"
-BACKUP_DIR="${OC_THEME_BACKUP_DIR:-$HOME/.dsh-tui/oc-theme-backup/0.22.1}"
+BACKUP_DIR="${OC_THEME_BACKUP_DIR:-$HOME/.dsh-tui/oc-theme-backup/0.22.2}"
 KEEP_THEMES=0
 FILES=(
-  lib/bundle/chunks/chunk-L7U3GHRA.js
+  lib/bundle/chunks/chunk-32SUL3GG.js
   lib/bundle/chunks/chunk-4UQTAZ4L.js
   lib/bundle/chunks/chunk-GYMGQVII.js
   lib/bundle/dsh-adapter/plugin.js
