@@ -5,6 +5,8 @@
 #   ./install-offline.sh
 # It verifies checksums, extracts both archives to a temporary directory, runs
 # the bundled tools installer followed by the profile installer, and cleans up.
+# The bundled installers check for running processes (opencode service, dsh,
+# dsh-tui, etc.) using the target runtime/profile before modifying anything.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,6 +14,7 @@ SEARCH_DIR=""
 ROOT_DIR=""
 PROFILE_DIR_OPT=""
 SKIP_CHECKSUM=0
+ALLOW_RUNNING=0
 POSITIONAL=()
 
 info() { printf '[install-offline] %s\n' "$*"; }
@@ -31,10 +34,14 @@ Options:
   --root <dir>          Install root for Node runtime (default: $HOME)
   --profile-dir <dir>   Profile target (default: ${DSH_HOME:-$HOME/.dsh}/profiles/dsh-tui)
   --skip-checksum       Skip .sha256 verification
+  --allow-running       Upgrade even if the target runtime/profile is in use
   --help                Show this help
 
 The bundled installers still back up an existing runtime/profile and preserve
 existing cordis.patch.yml, .plugin-manager, sessions, credentials, and ~/.dsh-tui.
+They refuse to replace a runtime/profile that is being used by running processes
+(for example the opencode background service or open dsh/dsh-tui sessions) unless
+--allow-running is given.
 EOF
 }
 
@@ -51,6 +58,8 @@ while [ $# -gt 0 ]; do
       PROFILE_DIR_OPT="$2"; shift 2 ;;
     --skip-checksum)
       SKIP_CHECKSUM=1; shift ;;
+    --allow-running)
+      ALLOW_RUNNING=1; shift ;;
     --help|-h)
       usage; exit 0 ;;
     --)
@@ -168,18 +177,16 @@ PROFILE_INSTALLER="$(find "$TMP_DIR/profile" -maxdepth 4 -type f -name install-o
 [ -n "$PROFILE_INSTALLER" ] || die "install-offline-profile.sh not found inside profile archive"
 
 info "Installing tools bundle..."
-if [ -n "$ROOT_DIR" ]; then
-  "$TOOLS_INSTALLER" --root "$ROOT_DIR"
-else
-  "$TOOLS_INSTALLER"
-fi
+TOOLS_ARGS=()
+[ -n "$ROOT_DIR" ] && TOOLS_ARGS+=(--root "$ROOT_DIR")
+[ "$ALLOW_RUNNING" -eq 1 ] && TOOLS_ARGS+=(--allow-running)
+"$TOOLS_INSTALLER" ${TOOLS_ARGS[@]+"${TOOLS_ARGS[@]}"}
 
 info "Installing profile bundle..."
-if [ -n "$PROFILE_DIR_OPT" ]; then
-  "$PROFILE_INSTALLER" --target "$PROFILE_DIR_OPT"
-else
-  "$PROFILE_INSTALLER"
-fi
+PROFILE_ARGS=()
+[ -n "$PROFILE_DIR_OPT" ] && PROFILE_ARGS+=(--target "$PROFILE_DIR_OPT")
+[ "$ALLOW_RUNNING" -eq 1 ] && PROFILE_ARGS+=(--allow-running)
+"$PROFILE_INSTALLER" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"}
 
 cat <<EOF
 

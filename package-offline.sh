@@ -163,16 +163,110 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_ROOT="${DSH_TOOLS_INSTALL_ROOT:-$HOME}"
+ALLOW_RUNNING=0
 info() { printf '[install-offline-tools] %s\n' "$*"; }
 die() { printf '[install-offline-tools] ERROR: %s\n' "$*" >&2; exit 1; }
 
+find_target_users() {
+  local target="$1" real pid proc exe cwd cmdline fd link path arg matched skip walk ppid line
+  skip=" "
+  walk="${BASHPID:-$$}"
+  while [ -n "$walk" ] && [ "$walk" -gt 1 ] 2>/dev/null; do
+    case "$skip" in *" $walk "*) break ;; esac
+    skip="$skip$walk "
+    ppid=""
+    if [ -r "/proc/$walk/status" ]; then
+      while IFS= read -r line; do
+        case "$line" in
+          PPid:*)
+            ppid="${line#PPid:}"
+            ppid="${ppid//[[:space:]]/}"
+            break ;;
+        esac
+      done < "/proc/$walk/status"
+    fi
+    [ -n "$ppid" ] || break
+    walk="$ppid"
+  done
+  real="$(readlink -f "$target" 2>/dev/null || printf '%s' "$target")"
+  [ -d "$real" ] || return 0
+  for proc in /proc/[0-9]*; do
+    [ -d "$proc" ] || continue
+    pid="${proc##*/}"
+    case "$skip" in *" $pid "*) continue ;; esac
+    matched=0
+    exe="$(readlink "$proc/exe" 2>/dev/null || true)"
+    cwd="$(readlink "$proc/cwd" 2>/dev/null || true)"
+    for path in "$real" "$target"; do
+      [ -n "$path" ] || continue
+      case "$exe" in "$path"|"$path"/*) matched=1; break ;; esac
+      case "$cwd" in "$path"|"$path"/*) matched=1; break ;; esac
+    done
+    if [ "$matched" -eq 0 ] && [ -r "$proc/cmdline" ]; then
+      arg=""
+      while IFS= read -r -d '' arg || [ -n "$arg" ]; do
+        for path in "$real" "$target"; do
+          [ -n "$path" ] || continue
+          case "$arg" in "$path"|"$path"/*|*"$path/"*) matched=1; break ;; esac
+        done
+        [ "$matched" -eq 1 ] && break
+      done < "$proc/cmdline"
+    fi
+    if [ "$matched" -eq 0 ] && [ -d "$proc/fd" ]; then
+      for fd in "$proc"/fd/*; do
+        [ -L "$fd" ] || continue
+        link="$(readlink "$fd" 2>/dev/null || true)"
+        for path in "$real" "$target"; do
+          [ -n "$path" ] || continue
+          case "$link" in "$path"|"$path"/*) matched=1; break ;; esac
+        done
+        [ "$matched" -eq 1 ] && break
+      done
+    fi
+    if [ "$matched" -eq 1 ]; then
+      cmdline=""
+      [ -r "$proc/cmdline" ] && cmdline="$(tr '\0' ' ' < "$proc/cmdline" 2>/dev/null || true)"
+      [ -n "$cmdline" ] || cmdline="$(cat "$proc/comm" 2>/dev/null || true)"
+      printf '%s\t%s\n' "$pid" "${cmdline:-unknown}"
+    fi
+  done
+  return 0
+}
+
+check_target_not_in_use() {
+  local label="$1" target="$2" hint="$3" users pid cmd
+  [ -e "$target" ] || return 0
+  users="$(find_target_users "$target")"
+  [ -n "$users" ] || return 0
+  printf '[install-offline-tools] ERROR: %s is in use by running process(es):\n' "$label" >&2
+  while IFS=$'\t' read -r pid cmd; do
+    [ -n "$pid" ] || continue
+    printf '  PID %s: %s\n' "$pid" "$cmd" >&2
+  done <<< "$users"
+  printf '%s\n' "$hint" >&2
+  cat >&2 <<'EOF'
+Stop the processes above and re-run the installer, or pass --allow-running to
+proceed anyway (not recommended: they keep using the old files under the backup
+directory and may fail later; on some filesystems renaming a busy directory fails too).
+EOF
+  exit 1
+}
+
 usage() {
   cat <<'EOF'
-Usage: ./install-offline-tools.sh [--root <directory>]
+Usage: ./install-offline-tools.sh [--root <directory>] [--allow-running]
 
 Copies the bundled Node.js runtime (with npm, dsh, and the dsh-tui launcher)
 into <directory> (default: $HOME) and adds its bin directory to PATH in shell
 startup files. It does not touch ~/.dsh, sessions, credentials, or profiles.
+
+Before replacing an existing runtime, the installer checks whether any running
+process (for example the opencode background service, dsh, or dsh-tui) is using
+it and aborts early. Stop those processes first, or pass --allow-running.
+
+Options:
+  --root <directory>   Installation root (default: $HOME)
+  --allow-running      Upgrade even if the existing runtime is in use
 
 Environment:
   DSH_TOOLS_INSTALL_ROOT   Install root directory (overrides --root default)
@@ -184,6 +278,8 @@ while [ $# -gt 0 ]; do
     --root)
       [ $# -ge 2 ] || { echo "ERROR: --root needs a directory" >&2; exit 2; }
       INSTALL_ROOT="$2"; shift 2 ;;
+    --allow-running)
+      ALLOW_RUNNING=1; shift ;;
     --help|-h)
       usage; exit 0 ;;
     *)
@@ -206,11 +302,20 @@ done
 NODE_NAME="$(basename "$SRC_NODE_DIR")"
 TARGET_NODE_DIR="$INSTALL_ROOT/$NODE_NAME"
 
+if [ "$ALLOW_RUNNING" -eq 0 ]; then
+  check_target_not_in_use "Existing runtime $TARGET_NODE_DIR" "$TARGET_NODE_DIR" \
+    "Suggested steps:
+  - opencode background service: \"$TARGET_NODE_DIR/bin/opencode\" service stop
+  - dsh / dsh-tui sessions: exit them first"
+fi
+
 BACKUP=""
 if [ -e "$TARGET_NODE_DIR" ]; then
   BACKUP="${TARGET_NODE_DIR}.bak.$(date +%Y%m%d-%H%M%S)"
   info "Existing runtime found; moving $TARGET_NODE_DIR -> $BACKUP"
-  mv "$TARGET_NODE_DIR" "$BACKUP"
+  if ! mv "$TARGET_NODE_DIR" "$BACKUP"; then
+    die "failed to move existing runtime $TARGET_NODE_DIR (directory busy or permission denied)"
+  fi
 fi
 
 info "Copying Node runtime to $TARGET_NODE_DIR (this may take a while)..."
@@ -300,24 +405,115 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC_PROFILE="$SCRIPT_DIR/profile"
 TARGET=""
 KEEP_BACKUP=1
+ALLOW_RUNNING=0
 info() { printf '[install-offline-profile] %s\n' "$*"; }
 die() { printf '[install-offline-profile] ERROR: %s\n' "$*" >&2; exit 1; }
 
+find_target_users() {
+  local target="$1" real pid proc exe cwd cmdline fd link path arg matched skip walk ppid line
+  skip=" "
+  walk="${BASHPID:-$$}"
+  while [ -n "$walk" ] && [ "$walk" -gt 1 ] 2>/dev/null; do
+    case "$skip" in *" $walk "*) break ;; esac
+    skip="$skip$walk "
+    ppid=""
+    if [ -r "/proc/$walk/status" ]; then
+      while IFS= read -r line; do
+        case "$line" in
+          PPid:*)
+            ppid="${line#PPid:}"
+            ppid="${ppid//[[:space:]]/}"
+            break ;;
+        esac
+      done < "/proc/$walk/status"
+    fi
+    [ -n "$ppid" ] || break
+    walk="$ppid"
+  done
+  real="$(readlink -f "$target" 2>/dev/null || printf '%s' "$target")"
+  [ -d "$real" ] || return 0
+  for proc in /proc/[0-9]*; do
+    [ -d "$proc" ] || continue
+    pid="${proc##*/}"
+    case "$skip" in *" $pid "*) continue ;; esac
+    matched=0
+    exe="$(readlink "$proc/exe" 2>/dev/null || true)"
+    cwd="$(readlink "$proc/cwd" 2>/dev/null || true)"
+    for path in "$real" "$target"; do
+      [ -n "$path" ] || continue
+      case "$exe" in "$path"|"$path"/*) matched=1; break ;; esac
+      case "$cwd" in "$path"|"$path"/*) matched=1; break ;; esac
+    done
+    if [ "$matched" -eq 0 ] && [ -r "$proc/cmdline" ]; then
+      arg=""
+      while IFS= read -r -d '' arg || [ -n "$arg" ]; do
+        for path in "$real" "$target"; do
+          [ -n "$path" ] || continue
+          case "$arg" in "$path"|"$path"/*|*"$path/"*) matched=1; break ;; esac
+        done
+        [ "$matched" -eq 1 ] && break
+      done < "$proc/cmdline"
+    fi
+    if [ "$matched" -eq 0 ] && [ -d "$proc/fd" ]; then
+      for fd in "$proc"/fd/*; do
+        [ -L "$fd" ] || continue
+        link="$(readlink "$fd" 2>/dev/null || true)"
+        for path in "$real" "$target"; do
+          [ -n "$path" ] || continue
+          case "$link" in "$path"|"$path"/*) matched=1; break ;; esac
+        done
+        [ "$matched" -eq 1 ] && break
+      done
+    fi
+    if [ "$matched" -eq 1 ]; then
+      cmdline=""
+      [ -r "$proc/cmdline" ] && cmdline="$(tr '\0' ' ' < "$proc/cmdline" 2>/dev/null || true)"
+      [ -n "$cmdline" ] || cmdline="$(cat "$proc/comm" 2>/dev/null || true)"
+      printf '%s\t%s\n' "$pid" "${cmdline:-unknown}"
+    fi
+  done
+  return 0
+}
+
+check_target_not_in_use() {
+  local label="$1" target="$2" hint="$3" users pid cmd
+  [ -e "$target" ] || return 0
+  users="$(find_target_users "$target")"
+  [ -n "$users" ] || return 0
+  printf '[install-offline-profile] ERROR: %s is in use by running process(es):\n' "$label" >&2
+  while IFS=$'\t' read -r pid cmd; do
+    [ -n "$pid" ] || continue
+    printf '  PID %s: %s\n' "$pid" "$cmd" >&2
+  done <<< "$users"
+  printf '%s\n' "$hint" >&2
+  cat >&2 <<'EOF'
+Stop the processes above and re-run the installer, or pass --allow-running to
+proceed anyway (not recommended: they keep using the old files under the backup
+directory and may fail later; on some filesystems renaming a busy directory fails too).
+EOF
+  exit 1
+}
+
 usage() {
   cat <<'EOF'
-Usage: ./install-offline-profile.sh [--target <profile-dir>]
+Usage: ./install-offline-profile.sh [--target <profile-dir>] [--allow-running]
 
 Installs or upgrades the dsh-tui profile at:
   ${DSH_HOME:-$HOME/.dsh}/profiles/dsh-tui
 
 Options:
-  --target <dir>   Custom profile directory (default: $DSH_HOME/profiles/dsh-tui)
-  --help           Show this help
+  --target <dir>    Custom profile directory (default: $DSH_HOME/profiles/dsh-tui)
+  --allow-running   Upgrade even if the existing profile is in use
+  --help            Show this help
 
 Existing profile is backed up next to the target (.bak.<timestamp>), and the
 existing cordis.patch.yml plus .plugin-manager are preserved. Fresh installs get
 a clean default cordis.patch.yml ([]). Sessions, credentials, storages, and
 ~/.dsh-tui settings are never touched.
+
+Before replacing an existing profile, the installer checks whether any running
+process (for example dsh, dsh-tui, or a plugin process) is using it and aborts
+early. Stop those processes first, or pass --allow-running.
 EOF
 }
 
@@ -326,6 +522,8 @@ while [ $# -gt 0 ]; do
     --target)
       [ $# -ge 2 ] || { echo "ERROR: --target needs a directory" >&2; exit 2; }
       TARGET="$2"; shift 2 ;;
+    --allow-running)
+      ALLOW_RUNNING=1; shift ;;
     --help|-h)
       usage; exit 0 ;;
     *)
@@ -339,6 +537,11 @@ if [ -z "$TARGET" ]; then
   TARGET="${DSH_HOME:-$HOME/.dsh}/profiles/dsh-tui"
 fi
 mkdir -p "$(dirname "$TARGET")"
+
+if [ "$ALLOW_RUNNING" -eq 0 ]; then
+  check_target_not_in_use "Existing profile $TARGET" "$TARGET" \
+    "Close all dsh / dsh-tui sessions using this profile (for example exit TUI with /quit), then re-run this installer."
+fi
 
 BACKUP=""
 ROLLBACK=0
@@ -359,7 +562,9 @@ trap restore_on_error EXIT
 
 if [ -e "$TARGET" ]; then
   BACKUP="${TARGET}.bak.$(date +%Y%m%d-%H%M%S)"
-  mv "$TARGET" "$BACKUP"
+  if ! mv "$TARGET" "$BACKUP"; then
+    die "failed to move existing profile $TARGET (directory busy or permission denied)"
+  fi
   info "Existing profile backed up to $BACKUP"
 fi
 ROLLBACK=1
@@ -452,6 +657,8 @@ cd @TOOLS_BASENAME@
 2. 若目标版本目录已存在，先改名备份为 `*.bak.<时间戳>`；
 3. 写入 PATH 管理块到 `~/.bashrc`、`~/.profile` 等 shell 启动文件。
 
+若目标运行时正在被 opencode 后台服务、dsh、dsh-tui 等进程使用，脚本会在修改前检测并中止，避免重命名失败或运行中进程继续使用旧文件；请先停止相关进程再重试（也可用 `--allow-running` 强制继续，但不推荐）。
+
 升级到新版本时旧版本目录（不同 Node 版本）会保留，可确认新版本可用后手动删除。
 
 ## 注意
@@ -512,6 +719,8 @@ cd @PROFILE_BASENAME@
 2. 复制新 profile；
 3. 若为升级且旧 profile 中存在 `cordis.patch.yml`，将其恢复覆盖默认模板；同时保留 `.plugin-manager/`；
 4. 失败时自动回滚到备份。
+
+若目标 profile 正在被运行中的 dsh / dsh-tui 使用，脚本会在修改前检测并中止；请先退出相关会话再重试（也可用 `--allow-running` 强制继续，但不推荐）。
 
 全新环境会得到干净的默认 `cordis.patch.yml`（`[]`），之后按需配置 provider/API key；会话、凭据、主题等用户数据完全不受影响。
 

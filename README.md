@@ -60,6 +60,8 @@ cd dist/my-dsh-tui-offline
 
 一键脚本 `install-offline.sh` 会自动校验 `.sha256`、解压两个包到临时目录、依次运行工具包和 Profile 包安装脚本，结束后清理临时目录。支持 `--root <目录>`（Node 运行时安装根目录）、`--profile-dir <目录>`、`--dir <目录>`，也可以显式传入两个压缩包路径。若把 `dist/my-dsh-tui-offline/` 整个目录拷贝到离线机器，直接运行 `./install-offline.sh` 即可，无需手动解压。
 
+升级已有环境时，安装脚本会先检查目标 runtime / profile 是否正被进程使用（例如后台 `opencode service`、正在运行的 `dsh` / `dsh-tui`）。检测到占用会**在修改任何文件前中止**并列出 PID 与命令，避免目录重命名失败或运行中进程继续使用旧文件；请先停止相关进程再重试（例如 `opencode service stop`、退出 dsh-tui 会话），必要时可加 `--allow-running` 强制继续（不推荐）。
+
 也可以手动分别安装：
 
 ```bash
